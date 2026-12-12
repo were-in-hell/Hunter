@@ -1,0 +1,6 @@
+PySide6>=6.7
+yt-dlp[default,curl-cffi]>=2025.11.12
+pylnk3>=0.4; sys_platform == "win32"
+pyobjc-framework-Quartz>=10; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=10; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices>=10; sys_platform == "darwin"

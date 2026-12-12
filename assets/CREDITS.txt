@@ -1,0 +1,16 @@
+Default header / background photo (assets/header_default.jpg)
+  "Timber Wolves Fighting", Parc Omega, Quebec, 4 February 2012
+  Photographer: Martin Cathrae - https://www.flickr.com/photos/suckamc/6980791925/
+  Via Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Timber_wolves_fighting.jpg
+  License: Creative Commons Attribution-ShareAlike 2.0 - https://creativecommons.org/licenses/by-sa/2.0/
+  Changes: top cropped, bottom extended with a mirrored copy of the snow, highlights toned down,
+  colour-graded. This adapted version is shared under the same CC BY-SA 2.0 license.
+  Swap it for your own picture with HEADER IMAGE… at the bottom of the window.
+
+App logo (assets/logo.png)
+  Cut out from a wolf photo supplied by the user.
+
+Fonts (SIL Open Font License 1.1, see the OFL files in this folder)
+  Audiowide - Astigmatic (the HUNTER wordmark and headings)
+  Silkscreen - Jason Kottke (body text)
+  Press Start 2P - CodeMan38 (the green LCD readouts)
