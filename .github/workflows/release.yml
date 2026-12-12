@@ -1,0 +1,35 @@
+name: release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to (re)build, e.g. v1.1.0"
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the self-checks need
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet "yt-dlp[default]" urllib3 requests certifi
+      - name: Self-checks
+        run: python -W ignore -m unittest discover -s tests
+      - name: Build zips
+        run: python make_release.py --check "$TAG"
+      - name: Attach zips to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/Hunter-Windows.zip dist/Hunter-Mac.zip --clobber --repo "$GITHUB_REPOSITORY"
