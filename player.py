@@ -25,6 +25,7 @@ class PlayerPanel(QWidget):
     setIn = Signal(float)
     setOut = Signal(float)
     addSection = Signal(float)
+    stalled = Signal(float)              # PLAY was pressed but the picture hasn't moved for a while
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -63,6 +64,16 @@ class PlayerPanel(QWidget):
         self.player.playbackStateChanged.connect(self._follow_state)
         self.drift_timer = QTimer(self, interval=1000)
         self.drift_timer.timeout.connect(self._fix_drift)
+
+        # Watchdog: a stream link can stop answering after the first frame (YouTube does this now and
+        # then). The player shows no error, it just sits there. If PLAY was pressed and the position
+        # hasn't moved for STALL_SECONDS, say so once, so a fresh link can be fetched.
+        self._want_play = False
+        self._stall_ticks = 0
+        self._stall_said = False
+        self._last_ms = -1
+        self.stall_timer = QTimer(self, interval=1000)
+        self.stall_timer.timeout.connect(self._check_stall)
 
         self.seek_timer = QTimer(self, singleShot=True, interval=45)   # coalesce scrubbing
         self.seek_timer.timeout.connect(self._do_seek)
@@ -113,6 +124,8 @@ class PlayerPanel(QWidget):
         self.stack.setCurrentWidget(self.still if self.fallback else self.video)
         self.still.clear()
         self.still.setText("LOADING STREAM…" if url else "NO PLAYABLE STREAM — SHOWING STILLS")
+        self._arm_watchdog(False)
+        self._stall_said = False
         self.player.stop()                     # let go of the old stream first: switching videos is quicker
         self.aplayer.stop()
         self._has_sep_audio = bool(url and audio_url)
@@ -120,6 +133,8 @@ class PlayerPanel(QWidget):
         if self._has_sep_audio:
             self.aplayer.pause()
         if url:
+            if self.player.source() == QUrl(url):
+                self.player.setSource(QUrl())    # the same link again (a retry): drop the old connection first
             self.player.setSource(QUrl(url))
             self.player.pause()          # buffer + show first frame without playing
         else:
@@ -128,6 +143,7 @@ class PlayerPanel(QWidget):
         self._update_label()
 
     def unload(self):
+        self._arm_watchdog(False)
         self.player.stop()
         self.player.setSource(QUrl())
         self.aplayer.stop()
@@ -154,12 +170,19 @@ class PlayerPanel(QWidget):
             return
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
+            self._arm_watchdog(False)
         else:
+            self.play()
+
+    def play(self):
+        if not self.fallback:
             self.player.play()
+            self._arm_watchdog(True)
 
     def pause(self):
         if not self.fallback:
             self.player.pause()
+            self._arm_watchdog(False)
 
     def position(self) -> float:
         return self._pos
@@ -192,9 +215,39 @@ class PlayerPanel(QWidget):
         self._update_label()
         self.positionChanged.emit(self._pos)
 
+    STALL_SECONDS = 6
+
+    def _arm_watchdog(self, on: bool):
+        self._want_play = on
+        self._stall_ticks = 0
+        self._last_ms = self.player.position()
+        if on:
+            self.stall_timer.start()
+        else:
+            self.stall_timer.stop()
+
+    def _check_stall(self):
+        if not self._want_play or self.fallback:
+            self.stall_timer.stop()
+            return
+        if self.player.mediaStatus() == QMediaPlayer.EndOfMedia:
+            self._arm_watchdog(False)
+            return
+        ms = self.player.position()
+        if ms != self._last_ms:
+            self._last_ms, self._stall_ticks = ms, 0
+            return
+        self._stall_ticks += 1
+        if self._stall_ticks >= self.STALL_SECONDS and not self._stall_said:
+            self._stall_said = True
+            self._arm_watchdog(False)
+            self.still.setText("STREAM STALLED — GETTING A FRESH LINK…")
+            self.stalled.emit(self._pos)
+
     def _on_error(self, err, msg):
         if err == QMediaPlayer.NoError:
             return
+        self._arm_watchdog(False)
         self.fallback = True
         self.stack.setCurrentWidget(self.still)
         self.still.setText("STREAM WON'T PLAY HERE — SHOWING STILLS")

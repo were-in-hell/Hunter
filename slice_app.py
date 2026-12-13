@@ -509,6 +509,7 @@ class MainWindow(QMainWindow):
         self.player = PlayerPanel()
         self.player.positionChanged.connect(self._player_moved)
         self.player.frameWanted.connect(self._want_frame)
+        self.player.stalled.connect(self._player_stalled)
         self.player.setIn.connect(lambda t: self._set_bound("in", t))
         self.player.setOut.connect(lambda t: self._set_bound("out", t))
         self.player.addSection.connect(self._add_section_at)
@@ -1519,6 +1520,42 @@ class MainWindow(QMainWindow):
         self.timeline.set_playhead(0.0)
         if info.preview_url and not self.timeline.thumbs:
             self._start_filmstrip()
+
+    def _player_stalled(self, pos: float):
+        """The cut player's stream stopped answering: look the video up again (fresh stream links)
+        and pick up where it stopped. Once per video; after that it falls back to stills."""
+        info = self.info
+        if not info:
+            return
+        perf.note("cut player", f"stalled at {pos:.1f}s on {info.extractor or 'site'}: fetching a fresh link")
+        self.status_lbl.setText("> stream stalled: getting a fresh link…")
+        src = info.source_url
+        core.forget_probe(src)
+
+        def fresh():
+            return core.probe_any(src, self._browser_choice(), self._auth())
+
+        def got(new):
+            if self.info is None or self.info.source_url != src:
+                return                                 # moved on to another video meanwhile
+            if not new.player_url:
+                self.status_lbl.setText("> this stream won't play here: showing stills instead.")
+                return
+            v = preview_proxy.wrap(new.player_url, new.player_headers)
+            a = preview_proxy.wrap(new.player_audio_url, new.player_audio_headers)
+            self.info.raw, self.info.player_url = new.raw, new.player_url
+            self.info.player_headers, self.info.player_audio_url = new.player_headers, new.player_audio_url
+            self.info.player_audio_headers = new.player_audio_headers
+            self.player.load(v, self.info.duration, a)
+            self.player._stall_said = True             # one retry per video
+            self.player.seek(pos)
+            QTimer.singleShot(400, self.player.play)
+            self.status_lbl.setText("> fresh link: playing.")
+
+        t = Task(fresh)
+        t.sig.done.connect(got)
+        t.sig.failed.connect(lambda m: self.status_lbl.setText("> couldn't refresh the stream: " + m.splitlines()[0][:80]))
+        self._start(t)
 
     def _player_moved(self, t: float):
         self.timeline.set_playhead(t)

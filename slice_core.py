@@ -504,6 +504,14 @@ def _trim_probe_cache():
             _probe_cache.pop(k, None)
 
 
+def forget_probe(url: str):
+    """Drop remembered lookups for this link, so the next probe gets fresh stream addresses."""
+    with _probe_lock:
+        for k in [k for k, (_t, inf) in _probe_cache.items()
+                  if k[0] == url or getattr(inf, "source_url", None) == url]:
+            _probe_cache.pop(k, None)
+
+
 def probe(url: str, cookies_browser: str = "None", auth: "Auth | None" = None) -> VideoInfo:
     """Look a video up. Results are cached, and if the same link is already being
     looked up (e.g. auto-load on paste, then EXECUTE), this waits for that lookup

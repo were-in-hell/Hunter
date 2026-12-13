@@ -70,5 +70,10 @@ class Mark:
         self.closed = True
 
 
+def note(what: str, text: str):
+    """A single line, for one-off events (e.g. a site refusing a preview request)."""
+    _write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {'':6} {what:<24} {text}")
+
+
 def start(what: str) -> Mark:
     return Mark(what)

@@ -87,6 +87,13 @@ class _Handler(BaseHTTPRequestHandler):
             return
         try:
             status = up.status if hasattr(up, "status") else up.code
+            if status >= 400:
+                try:                       # leave evidence: which site refused, and how (no full links)
+                    import perf
+                    perf.note("preview relay", f"{urllib.parse.urlsplit(url).hostname} answered {status}"
+                                               f"{' (range ' + self.headers['Range'] + ')' if self.headers.get('Range') else ''}")
+                except Exception:  # noqa: BLE001
+                    pass
             ctype = up.headers.get("Content-Type", "")
             head = up.read(512) if status < 400 else b""
             if status < 400 and _is_playlist(url, ctype, head):
