@@ -145,6 +145,13 @@ Copying anything else (Ctrl+C / ⌘C) makes Hunter forget its clip, so your norm
   - It works on any site that publishes captions to yt-dlp (YouTube, Vimeo, many news and lecture sites). Videos without captions say so.
 - **ALSO SAVE SUBTITLES (.SRT)** in [03] OUTPUT (off unless you tick it) saves the captions next to each download as "name.en.srt", which Premiere imports as a caption track. It uses the language picked in TRANSCRIPT, otherwise the best one the video has. Cut sections get captions re-timed so they start at 0:00 with the clip. If a video has no captions, the video still downloads and the status line says why there's no .srt.
 
+## Credits and free space
+
+Both are switches in [03] OUTPUT.
+
+- **CHECK FREE SPACE BEFORE DOWNLOADING** (on unless you untick it): before a download starts, Hunter compares its expected size with the free space on the drive it's saving to, and asks first if it won't fit. The estimate counts only the parts you cut, room for the converted copy when Premiere needs one, what other running downloads on that drive still have to write, and keeps 1 GB spare. When a site doesn't say how big a video is, Hunter only asks if the drive is nearly full (under 2 GB).
+- **KEEP A CREDITS FILE IN THE DOWNLOAD FOLDER** (off unless you tick it): each finished download is added to `Hunter credits.txt` in the folder it lands in, with its title, channel, site, upload date, link, the parts you cut and the file names. Each folder keeps its own list, so a new project folder starts a new file, and when COPY moves a clip into a project, that project's file gets the entry too. Cutting more from a video that's already listed adds to its entry rather than repeating it. It's plain text, ready to paste into a description or a sources document, and you can edit it: Hunter finds entries by their link and leaves the rest alone.
+
 ## Self-checks
 
 **run_tests.bat** (Windows) / **run_tests.command** (Mac) runs Hunter's built-in checks in about two minutes: downloading over several connections, resuming, flaky and misbehaving servers, cancelling, file naming and duplicates, converting for Premiere (including ffmpeg failing partway), captions and subtitles. They use their own throwaway test videos and a tiny local web server, so they don't touch your settings, your downloads or the internet. Worth running after updating Hunter or if something seems off.
@@ -216,6 +223,7 @@ Fonts: Audiowide, Silkscreen, Press Start 2P (SIL Open Font License). Details ar
 - `updater.py`, `update_apply.py`, `VERSION`, `update_source.json`: updates from GitHub
 - `make_release.py`, `.github/workflows/release.yml`: building and publishing releases
 - `perf.py`: the timing log
+- `credits.py`: the credits file
 - `sniffer.py`: the stream catcher
 - `premiere_link.py`, `premiere_bridge/`: the Premiere bridge and the paste-key catch
 - `resolve_link.py`, `resolve_helper.py`: DaVinci Resolve detection and pasting

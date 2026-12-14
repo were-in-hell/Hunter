@@ -770,6 +770,47 @@ def plan(info_raw: dict, req: "DownloadRequest") -> dict:
     }
 
 
+def drive_label(folder: Path) -> str:
+    """How to name the drive a folder is on: "D:" on Windows, the disk's name on a Mac."""
+    p = Path(folder).resolve() if Path(folder).exists() else Path(folder)
+    if sys.platform == "win32":
+        return (p.drive or str(p.anchor)).rstrip("\\") or str(p)
+    parts = p.parts
+    if len(parts) > 2 and parts[1] == "Volumes":
+        return f"\"{parts[2]}\""
+    return "your main drive"
+
+
+def space_check(folder: Path, size: int, *, sections=None, duration: float | None = None,
+                converting: bool = False, already_queued: int = 0, reserve: int = 1_000_000_000) -> dict:
+    """Is there room in folder for this download?
+
+    size is the site's estimate for the whole video (0 = unknown). Cut sections only need their share.
+    Converting for Premiere briefly needs room for the download and the converted copy at once.
+    already_queued is what other running downloads to the same drive still have to write. A 1 GB
+    margin is kept so the drive isn't left completely full."""
+    d = Path(folder)
+    while not d.exists() and d.parent != d:
+        d = d.parent
+    try:
+        free = shutil.disk_usage(d).free
+    except OSError:
+        return {"ok": True, "known": False, "need": 0, "free": 0, "drive": drive_label(folder)}
+    need = 0
+    if size:
+        need = size
+        if sections and duration:
+            share = sum(b - a for a, b in sections) / duration
+            need = int(size * min(1.0, share * 1.15 + 0.02))     # sections: a bit over their share
+        need = int(need * (2.0 if converting else 1.1))
+    need += max(0, already_queued)
+    if size:
+        ok = free >= need + reserve
+    else:
+        ok = free >= reserve * 2 + already_queued                # unknown size: only warn when nearly full
+    return {"ok": ok, "known": bool(size), "need": need, "free": free, "drive": drive_label(folder)}
+
+
 def _parallel_streams(req: "DownloadRequest", opts: dict, name: str, on_progress, is_cancelled) -> list[Path] | None:
     """Download the video and audio streams at the same time (two connections), then
     merge them — converting at the same time if Premiere 2025 needs it — in one ffmpeg pass.

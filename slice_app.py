@@ -606,6 +606,16 @@ class MainWindow(QMainWindow):
                                  "as captions). Uses the language picked in TRANSCRIPT, otherwise the best one the "
                                  "video has. Cut sections get captions timed to the clip.")
         og.addWidget(self.subs_chk, 5, 0, 1, 2)
+        self.space_chk = QCheckBox("CHECK FREE SPACE BEFORE DOWNLOADING")
+        self.space_chk.setToolTip("Before a download starts, compare its expected size (plus room to convert it "
+                                  "for Premiere, and what other downloads still need) with the free space on the "
+                                  "drive, and ask first if it won't fit.")
+        og.addWidget(self.space_chk, 6, 0, 1, 2)
+        self.credits_chk = QCheckBox("KEEP A CREDITS FILE IN THE DOWNLOAD FOLDER")
+        self.credits_chk.setToolTip("Add each finished download's source (title, channel, site, date, link and the "
+                                    "parts you cut) to \"Hunter credits.txt\" in the folder it lands in. Each "
+                                    "folder gets its own list, ready to paste into a description.")
+        og.addWidget(self.credits_chk, 7, 0, 1, 2)
         og.setColumnStretch(1, 1)
         opts_row.addWidget(opts, 2)
 
@@ -830,6 +840,8 @@ class MainWindow(QMainWindow):
         self.convert_cb.setCurrentIndex(int(s.value("convert_to", 0)))
         self.accurate_chk.setChecked(s.value("accurate", True, type=bool))
         self.subs_chk.setChecked(s.value("subtitles", False, type=bool))
+        self.space_chk.setChecked(s.value("space_check", True, type=bool))
+        self.credits_chk.setChecked(s.value("credits", False, type=bool))
         self.auto_chk.setChecked(s.value("auto_stage", True, type=bool))
         self.paste_cb.setCurrentIndex(int(s.value("paste_mode", 0)))
         self.clip_chk.setChecked(s.value("watch_clipboard", True, type=bool))
@@ -862,6 +874,8 @@ class MainWindow(QMainWindow):
         s.setValue("convert_to", self.convert_cb.currentIndex())
         s.setValue("accurate", self.accurate_chk.isChecked())
         s.setValue("subtitles", self.subs_chk.isChecked())
+        s.setValue("space_check", self.space_chk.isChecked())
+        s.setValue("credits", self.credits_chk.isChecked())
         s.setValue("auto_stage", self.auto_chk.isChecked())
         s.setValue("paste_mode", self.paste_cb.currentIndex())
         s.setValue("watch_clipboard", self.clip_chk.isChecked())
@@ -2044,6 +2058,8 @@ class MainWindow(QMainWindow):
         right away; copies to another drive (a project on an external SSD) run in the background with
         progress, so Hunter never freezes for a big file."""
         dest = dest or self.dest_dir()
+        _then = then
+        then = lambda paths: (self._credit_jobs(jobs), _then(paths))   # credits follow the file
         files = [p for j in jobs for p in j.files if p.exists()]
         slow = [p for p in files if dest and p.parent.resolve() != Path(dest).resolve()
                 and not core.same_drive(p, Path(dest))]
@@ -2402,17 +2418,79 @@ class MainWindow(QMainWindow):
             self._finish_rename(True)            # pressed Go mid-rename: keep what was typed
         req.file_name = (self.custom_name or "") if info is self.info and info is not None else ""
         job = Job(title=(req.file_name or info.title) if info else url, url=url, detail=" · ".join(detail))
+        pl = {}
         if info:
             try:
-                job.size = int(core.plan(info.raw, req).get("size") or 0)     # the site's own estimate
+                pl = core.plan(info.raw, req)
+                job.size = int(pl.get("size") or 0)     # the site's own estimate
             except Exception:  # noqa: BLE001
                 job.size = 0
+        if self.space_chk.isChecked() and not self._room_for(req, job.size, info, pl):
+            self.status_lbl.setText("> download cancelled: not enough free space.")
+            return
         item = QListWidgetItem()
         item.setData(JOB_ROLE, job)
         self.jobs.insertItem(0, item)
         self._last_action = "download"
         self._run_job(job, req)
         self.status_lbl.setText(f"> job #{job.id} queued. you can start another.")
+
+    def _room_for(self, req, size: int, info, pl: dict) -> bool:
+        """Free-space check before a download. True = go ahead (there's room, or you said so)."""
+        drive = core.drive_label(req.out_dir)
+        queued = sum(max(0, j.size - j.done_bytes) for j in self.jobs.jobs()
+                     if j.active and j.dest and core.drive_label(j.dest) == drive)
+        converting = bool(req.premiere_compatible and req.convert_to != "keep" and pl and not pl.get("ok", True))
+        chk = core.space_check(req.out_dir, size, sections=req.sections,
+                               duration=(info.duration if info else None), converting=converting,
+                               already_queued=queued)
+        if chk["ok"]:
+            return True
+        gb = lambda n: f"{n / 1e9:.1f} GB"
+        if chk["known"]:
+            why = [f"This download needs about {gb(chk['need'])}"]
+            extras = []
+            if converting:
+                extras.append("room to convert it for Premiere")
+            if queued:
+                extras.append(f"{gb(queued)} still to come from other downloads")
+            if extras:
+                why[0] += " (including " + " and ".join(extras) + ")"
+            msg = f"{why[0]}, but {chk['drive']} has {gb(chk['free'])} free."
+        else:
+            msg = (f"{chk['drive']} only has {gb(chk['free'])} free, and this site doesn't say how big the "
+                   f"download will be.")
+        msg = msg[:1].upper() + msg[1:]
+        box = QMessageBox(self)
+        box.setWindowTitle("NOT ENOUGH SPACE?")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(msg)
+        box.setInformativeText("If the drive fills up, the download will fail part-way. Free up space, pick a "
+                               "lower quality or a shorter section, or download anyway.")
+        go = box.addButton("DOWNLOAD ANYWAY", QMessageBox.AcceptRole)
+        box.addButton("CANCEL", QMessageBox.RejectRole)
+        box.exec()
+        return box.clickedButton() is go
+
+    # ------------------------------------------------------------- credits
+    def _credit_jobs(self, jobs):
+        """Add finished downloads to the credits file in whichever folder each file is now in."""
+        if not self.credits_chk.isChecked():
+            return
+        import credits
+        for job in jobs:
+            req = getattr(job, "request", None)
+            files = [f for f in job.files if f.exists()]
+            if req is None or not files:
+                continue
+            by_folder = {}
+            for f in files:
+                by_folder.setdefault(f.parent, []).append(f)
+            for folder, fs in by_folder.items():
+                try:
+                    credits.add(folder, credits.entry_from(req.info_raw, req.url, req.sections, fs))
+                except Exception as e:  # noqa: BLE001 - never let the credits file break a download
+                    perf.note("credits", f"couldn't update credits file: {e.__class__.__name__}")
 
     def _run_job(self, job: Job, req: core.DownloadRequest):
         job.state, job.cancel, job.progress, job.message = "WAIT", False, None, "waiting for a free slot"
@@ -2474,7 +2552,9 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
         if self.auto_chk.isChecked() and self.dest_dir():
-            self._stage_then([job], None, lambda _paths: None)
+            self._stage_then([job], None, lambda _paths: None)     # records credits once it's in place
+        else:
+            self._credit_jobs([job])
         note = ""
         req = getattr(job, "request", None)
         if req is not None and req.subtitles:
