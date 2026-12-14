@@ -43,6 +43,18 @@ HEAD_FONT = "Audiowide"
 BODY_FONT = "Silkscreen"
 LCD_FONT = "Press Start 2P"
 
+# Fonts and sizes you can change in APPEARANCE. Four kinds of text:
+#   head = headings and buttons, body = labels and plain text, lcd = the green "display" screens,
+#   tx = the TRANSCRIPT window (long reading, so it gets a plain readable font by default).
+ROLES = ("head", "body", "lcd", "tx")
+DEFAULT_FONTS = {"head": "Audiowide", "body": "Silkscreen", "lcd": "Press Start 2P", "tx": ""}
+USER_FONTS = {r: "" for r in ROLES}          # "" = the default for that kind
+ROLE_SCALE = {"head": 1.0, "body": 1.0, "lcd": 1.0}
+TX_FONT = ""
+TX_PX = 15                                   # transcript text size in pixels
+TX_LINE = 1.35                               # transcript line spacing (1.0 = tight)
+_fonts_loaded = False
+
 
 def _custom_header_dir() -> Path:
     d = core_app_data_root() / "Slice"
@@ -77,30 +89,100 @@ def reset_header_image():
         old.unlink(missing_ok=True)
 
 
+def user_font_dir() -> Path:
+    """Font files you've added with ADD A FONT FILE… (kept with Hunter's settings)."""
+    d = _custom_header_dir() / "fonts"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def load_fonts():
-    global HEAD_FONT, BODY_FONT, LCD_FONT
-    for f in ASSETS.glob("*.ttf"):
-        fid = QFontDatabase.addApplicationFont(str(f))
-        fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-        if not fams:
-            continue
-        if "Audiowide" in fams[0]:
-            HEAD_FONT = fams[0]
-        elif "Silkscreen" in fams[0]:
-            BODY_FONT = fams[0]
-        elif "Press Start" in fams[0]:
-            LCD_FONT = fams[0]
+    """Register the bundled fonts and any you've added (once), then apply your choices."""
+    global _fonts_loaded
+    if not _fonts_loaded:
+        for f in ASSETS.glob("*.ttf"):
+            fid = QFontDatabase.addApplicationFont(str(f))
+            fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+            if not fams:
+                continue
+            if "Audiowide" in fams[0]:
+                DEFAULT_FONTS["head"] = fams[0]
+            elif "Silkscreen" in fams[0]:
+                DEFAULT_FONTS["body"] = fams[0]
+            elif "Press Start" in fams[0]:
+                DEFAULT_FONTS["lcd"] = fams[0]
+        for f in list(user_font_dir().glob("*.ttf")) + list(user_font_dir().glob("*.otf")):
+            QFontDatabase.addApplicationFont(str(f))
+        _fonts_loaded = True
+    _resolve_fonts()
+
+
+def add_font_file(src: str) -> list[str]:
+    """Copy a .ttf/.otf into Hunter's fonts folder and make it available. Returns its family names."""
+    import shutil
+    dest = user_font_dir() / Path(src).name
+    if Path(src).resolve() != dest.resolve():
+        shutil.copy2(src, dest)
+    fid = QFontDatabase.addApplicationFont(str(dest))
+    fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+    if not fams:
+        dest.unlink(missing_ok=True)
+    return list(fams)
+
+
+def readable_default() -> str:
+    """A plain font for long text: the system's own UI font."""
+    fam = QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()
+    return fam or "Arial"
+
+
+def _resolve_fonts():
+    global HEAD_FONT, BODY_FONT, LCD_FONT, TX_FONT
+    have = set(QFontDatabase.families())
+    def pick(role):
+        want = USER_FONTS.get(role) or ""
+        if want and want in have:
+            return want
+        return DEFAULT_FONTS[role] or readable_default()
+    HEAD_FONT, BODY_FONT, LCD_FONT, TX_FONT = pick("head"), pick("body"), pick("lcd"), pick("tx")
+
+
+def configure_fonts(fonts: dict, role_scale: dict, tx_px=None, tx_line=None):
+    """Your font choices and per-kind sizes (from APPEARANCE)."""
+    global TX_PX, TX_LINE
+    for r in ROLES:
+        USER_FONTS[r] = (fonts.get(r) or "").strip()
+    for r in ROLE_SCALE:
+        try:
+            ROLE_SCALE[r] = max(0.5, min(3.0, float(role_scale.get(r) or 1.0)))
+        except (TypeError, ValueError):
+            ROLE_SCALE[r] = 1.0
+    try:
+        TX_PX = max(8, min(60, int(tx_px or 15)))
+    except (TypeError, ValueError):
+        TX_PX = 15
+    try:
+        TX_LINE = max(1.0, min(2.5, float(tx_line or 1.35)))
+    except (TypeError, ValueError):
+        TX_LINE = 1.35
+    if _fonts_loaded:
+        _resolve_fonts()
+
+
+def fpx(role: str, base: float) -> int:
+    """A font size in pixels for this kind of text, after the overall and per-kind size settings."""
+    return max(6, round(base * FONT_SCALE * ROLE_SCALE.get(role, 1.0)))
 
 
 def head_font(px: int) -> QFont:
     f = QFont(HEAD_FONT)
-    f.setPixelSize(px)
+    f.setPixelSize(max(6, round(px * ROLE_SCALE["head"])))
     return f
 
 
 def lcd_font(px: int) -> QFont:
     f = QFont(LCD_FONT)
-    f.setPixelSize(px)
+    f.setPixelSize(max(6, round(px * ROLE_SCALE["lcd"])))
     f.setStyleStrategy(QFont.NoAntialias)
     return f
 
@@ -120,7 +202,7 @@ def configure(text: str | None = None, display: str | None = None, scale: float 
         FG_DIM = _mix(FG, 0.6)
         FG_FAINT = _mix(FG, 0.25)
     if scale:
-        FONT_SCALE = max(0.7, min(2.0, float(scale)))
+        FONT_SCALE = max(0.5, min(2.5, float(scale)))
 
 
 def _arrow_svg() -> str:
@@ -135,11 +217,33 @@ def _arrow_svg() -> str:
 
 
 def stylesheet() -> str:
+    """The app's style, with each rule's text sized for its kind (head/body/lcd) and your fonts filled in."""
     import re
-    css = _stylesheet()
-    if abs(FONT_SCALE - 1.0) > 0.01:
-        css = re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {max(6, round(int(m.group(1)) * FONT_SCALE))}px", css)
-    return css
+    global HEAD_FONT, BODY_FONT, LCD_FONT
+    real = (HEAD_FONT, BODY_FONT, LCD_FONT)
+    HEAD_FONT, BODY_FONT, LCD_FONT = "@@head@@", "@@body@@", "@@lcd@@"     # mark which rule uses which
+    try:
+        css = _stylesheet()
+    finally:
+        HEAD_FONT, BODY_FONT, LCD_FONT = real
+    out = []
+    for block in css.split("}"):
+        m = re.search(r"@@(head|body|lcd)@@", block)
+        role = m.group(1) if m else "body"           # no font named: inherits the labels' font
+        k = FONT_SCALE * ROLE_SCALE[role]
+        if abs(k - 1.0) > 0.005:
+            block = re.sub(r"font-size: (\d+)px", lambda mm: f"font-size: {max(6, round(int(mm.group(1)) * k))}px", block)
+        out.append(block)
+    css = "}".join(out)
+    q = lambda f: f.replace('"', "")
+    return (css.replace("@@head@@", q(real[0])).replace("@@body@@", q(real[1])).replace("@@lcd@@", q(real[2])))
+
+
+def transcript_css() -> str:
+    """The TRANSCRIPT window's reading text (its own font, size and colours)."""
+    fam = TX_FONT.replace('"', "")
+    return (f'font-family: "{fam}"; font-size: {TX_PX}px; color: {TEXT}; background: {LCD_BG}; '
+            f"selection-background-color: {FG}; selection-color: #000;")
 
 
 def _stylesheet() -> str:

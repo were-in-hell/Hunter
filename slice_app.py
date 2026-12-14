@@ -181,7 +181,7 @@ class Toast(QLabel):
     def pop(self, text: str, ok: bool = True, ms: int = 2600):
         col = theme.FG if ok else theme.BAD
         self.setStyleSheet(f"background:#000; color:{col}; border:2px solid {col}; padding:8px 12px;"
-                           f"font-family:'{theme.HEAD_FONT}'; font-size:22px;")
+                           f"font-family:'{theme.HEAD_FONT}'; font-size:{theme.fpx('head', 22)}px;")
         self.setText(("HUNTER >> " if ok else "HUNTER !! ") + text)
         self.adjustSize()
         self.move(QCursor.pos() + QPoint(18, 18))
@@ -240,8 +240,8 @@ class PreyPopup(QWidget):
     def pop(self, url: str, more: int = 0):
         self.url = url
         self.setStyleSheet(f"PreyPopup {{ background: #000; border: 2px solid {theme.FG}; }}")
-        self.head.setStyleSheet(f"color: {theme.FG}; font-family: '{theme.HEAD_FONT}'; font-size: 20px;")
-        self.body.setStyleSheet(f"color: {theme.TEXT}; font-family: '{theme.BODY_FONT}'; font-size: 11px;")
+        self.head.setStyleSheet(f"color: {theme.FG}; font-family: '{theme.HEAD_FONT}'; font-size: {theme.fpx('head', 20)}px;")
+        self.body.setStyleSheet(f"color: {theme.TEXT}; font-family: '{theme.BODY_FONT}'; font-size: {theme.fpx('body', 11)}px;")
         self.link.setStyleSheet(f"color: {theme.FG}; font-family: Consolas, Menlo, 'DejaVu Sans Mono', monospace; "
                                 "font-size: 12px;")
         shown = url if len(url) <= 90 else url[:60] + "…" + url[-25:]
@@ -1586,6 +1586,7 @@ class MainWindow(QMainWindow):
             self._tx_win.seekRequested.connect(self._tx_seek)
             self._tx_win.sectionChosen.connect(self._tx_cut)
             self._tx_win.trackWanted.connect(self._tx_fetch)
+            self._tx_win.sizeChanged.connect(lambda px: self.settings.setValue("tx_px", px))
             g = self.geometry()                      # open beside Hunter rather than on top of it
             scr = self.screen().availableGeometry()
             x = g.right() + 12 if g.right() + 12 + self._tx_win.width() <= scr.right() else \
@@ -2305,6 +2306,8 @@ class MainWindow(QMainWindow):
         apply_theme(QApplication.instance())
         tl_mod.ACCENT = QColor(theme.FG)
         tl_mod.ACCENT_DIM = QColor(theme.FG_DIM)
+        if self._tx_win is not None:
+            self._tx_win.restyle()
         self.jobs.relayout()
         for w in QApplication.allWidgets():
             w.update()

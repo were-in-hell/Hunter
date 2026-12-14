@@ -79,11 +79,10 @@ def _when(ts: float) -> tuple[str, str]:
 # ------------------------------------------------------------------ geometry shared by rows and header
 
 def _fonts():
-    s = theme.FONT_SCALE
     body = QFont(theme.BODY_FONT)
-    body.setPixelSize(max(9, round(13 * s)))
+    body.setPixelSize(max(9, theme.fpx("body", 13)))
     small = QFont(theme.BODY_FONT)
-    small.setPixelSize(max(8, round(11 * s)))
+    small.setPixelSize(max(8, theme.fpx("body", 11)))
     return body, small
 
 

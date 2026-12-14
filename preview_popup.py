@@ -20,7 +20,7 @@ TAG = "▶ VIEW PREVIEW"
 
 def _tag_font() -> QFont:
     f = QFont(theme.BODY_FONT)
-    f.setPixelSize(max(8, round(10 * theme.FONT_SCALE)))
+    f.setPixelSize(max(8, theme.fpx("body", 10)))
     return f
 
 
@@ -193,9 +193,9 @@ class PreviewPopup(QWidget):
     def _restyle(self):
         self.setStyleSheet(f"PreviewPopup {{ background: #000; border: 2px solid {theme.FG}; }}")
         self.msg.setStyleSheet(f"color: {theme.FG_DIM}; background: {theme.LCD_BG}; font-family: '{theme.LCD_FONT}'; "
-                               "font-size: 9px;")
+                               f"font-size: {theme.fpx('lcd', 9)}px;")
         self.caption.setStyleSheet(f"color: {theme.FG}; font-family: '{theme.BODY_FONT}'; "
-                                   f"font-size: {max(8, round(10 * theme.FONT_SCALE))}px; padding: 0 2px;")
+                                   f"font-size: {max(8, theme.fpx('body', 10))}px; padding: 0 2px;")
 
     def _show_msg(self, text):
         self.msg.setText(text)

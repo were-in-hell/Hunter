@@ -89,7 +89,7 @@ class PlayerPanel(QWidget):
         fwd.setToolTip("Forward 1 s  [Shift+Right]   (Right = one frame)")
         fwd.clicked.connect(lambda: self.nudge(1.0))
         self.time_lbl = QLabel("0:00.000 / 0:00")
-        self.time_lbl.setStyleSheet(f"font-family:'{theme.HEAD_FONT}'; font-size:22px;")
+        self.time_lbl.setStyleSheet(f"font-family:'{theme.HEAD_FONT}'; font-size:{theme.fpx('head', 22)}px;")
         self.in_btn = QPushButton("SET IN  [I]")
         self.in_btn.clicked.connect(lambda: self.setIn.emit(self._pos))
         self.out_btn = QPushButton("SET OUT  [O]")

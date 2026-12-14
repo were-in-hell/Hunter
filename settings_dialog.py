@@ -3,15 +3,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QColorDialog, QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                               QSlider, QVBoxLayout)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFontComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout,
+                               QMessageBox, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 import header_picker
 import theme
 
-KEYS = ("ui_text", "ui_display", "ui_scale")
+FONT_KEYS = tuple(f"font_{r}" for r in theme.ROLES)
+SCALE_KEYS = ("scale_head", "scale_body", "scale_lcd")
+KEYS = ("ui_text", "ui_display", "ui_scale", *FONT_KEYS, *SCALE_KEYS, "tx_px", "tx_line")
 
 
 def load_look(settings):
@@ -22,6 +24,9 @@ def load_look(settings):
         scale = 1.0
     theme.configure(settings.value("ui_text") or theme.DEFAULT_TEXT,
                     settings.value("ui_display") or theme.DEFAULT_FG, scale)
+    theme.configure_fonts({r: settings.value(f"font_{r}", "") for r in theme.ROLES},
+                          {r: settings.value(f"scale_{r}", 1.0) for r in ("head", "body", "lcd")},
+                          settings.value("tx_px", 15), settings.value("tx_line", 1.35))
     try:
         theme.HEADER_OFFSET = float(settings.value("header_offset", 0.0) or 0.0)
     except (TypeError, ValueError):
@@ -43,6 +48,8 @@ class SettingsDialog(QDialog):
 
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
+        lay.setSizeConstraint(QLayout.SetMinimumSize)     # the window always grows to fit what's showing
+        lay.addStrut(540)                                  # ...and stays at least this wide
 
         # Background ----------------------------------------------------------
         lay.addWidget(head("BACKGROUND"))
@@ -74,20 +81,99 @@ class SettingsDialog(QDialog):
 
         # Text ------------------------------------------------------------------
         lay.addWidget(head("TEXT"))
+        self._apply_timer = QTimer(self, singleShot=True, interval=300)   # changes settle, then re-skin once
+        self._apply_timer.timeout.connect(self._apply)
         g = QGridLayout()
         g.setHorizontalSpacing(10)
-        g.addWidget(QLabel("FONT SIZE"), 0, 0)
+        g.setVerticalSpacing(6)
+
+        # Overall size: slider for quick changes, number box for exact ones (1% steps).
+        g.addWidget(QLabel("OVERALL SIZE"), 0, 0)
         self.size = QSlider(Qt.Horizontal)
-        self.size.setRange(70, 200)
-        self.size.setSingleStep(5)
+        self.size.setRange(50, 250)
+        self.size.setSingleStep(1)
         self.size.setPageStep(10)
         self.size.setValue(round(theme.FONT_SCALE * 100))
-        self.size_lbl = QLabel()
+        self.size_spin = self._spin(50, 250, "%", self.size.value(), "Everything at once")
         self.size.valueChanged.connect(self._size_moved)
         self.size.sliderReleased.connect(self._apply_size)
+        self.size_spin.valueChanged.connect(lambda v: self.size.value() != v and self.size.setValue(v))
         g.addWidget(self.size, 0, 1)
-        g.addWidget(self.size_lbl, 0, 2)
+        g.addWidget(self.size_spin, 0, 2)
 
+        lay.addLayout(g)
+
+        # Everything finer sits in a fold-out, closed unless you open it (remembered).
+        open_ = self.settings.value("appearance_more", False, type=bool)
+        self.more_btn = QPushButton()
+        self.more_btn.setCheckable(True)
+        self.more_btn.setChecked(open_)
+        self.more_btn.setToolTip("A font and size for each kind of text, transcript spacing, and adding fonts")
+        self.more_btn.setStyleSheet("text-align: left; padding-left: 12px;")
+        self.more_box = QWidget()
+        gm = QGridLayout(self.more_box)
+        gm.setContentsMargins(12, 0, 0, 0)
+        gm.setHorizontalSpacing(10)
+        gm.setVerticalSpacing(6)
+
+        hdr_font, hdr_size = QLabel("FONT"), QLabel("SIZE")
+        for h in (hdr_font, hdr_size):
+            h.setObjectName("dim")
+        gm.addWidget(hdr_font, 1, 1)
+        gm.addWidget(hdr_size, 1, 2)
+
+        # One row per kind of text: any installed font (or one you add), and its own size.
+        self.font_cb, self.font_size = {}, {}
+        kinds = (("head", "HEADINGS & BUTTONS", "Section titles, buttons, notices"),
+                 ("body", "LABELS", "Labels, options and plain text"),
+                 ("lcd", "DISPLAYS", "The green screens: link box, lists, menus"),
+                 ("tx", "TRANSCRIPT", "The TRANSCRIPT window's text (long reading)"))
+        for i, (role, name, tip) in enumerate(kinds, start=2):
+            lbl = QLabel(name)
+            lbl.setToolTip(tip)
+            gm.addWidget(lbl, i, 0)
+            cb = QFontComboBox()
+            cb.setToolTip(tip + ": pick any font on this computer, or add one with ADD A FONT FILE…")
+            cb.setCurrentFont(QFont(self._font_now(role)))
+            cb.currentFontChanged.connect(lambda f, r=role: self._font_picked(r, f.family()))
+            gm.addWidget(cb, i, 1)
+            if role == "tx":
+                sp = self._spin(8, 60, " px", theme.TX_PX, "Transcript text size in pixels")
+                sp.valueChanged.connect(lambda v: self._set("tx_px", v))
+            else:
+                sp = self._spin(50, 300, "%", round(theme.ROLE_SCALE[role] * 100),
+                                f"{name.title()} size, on top of the overall size")
+                sp.valueChanged.connect(lambda v, r=role: self._set(f"scale_{r}", v / 100))
+            gm.addWidget(sp, i, 2)
+            d = QPushButton("DEFAULT")
+            d.setToolTip("Back to Hunter's own font and size for this")
+            d.clicked.connect(lambda _=False, r=role: self._default_font(r))
+            gm.addWidget(d, i, 3)
+            self.font_cb[role], self.font_size[role] = cb, sp
+
+        gm.addWidget(QLabel("TRANSCRIPT SPACING"), 6, 0)
+        self.tx_line = self._spin(100, 250, "%", round(theme.TX_LINE * 100), "Space between transcript lines")
+        self.tx_line.valueChanged.connect(lambda v: self._set("tx_line", v / 100))
+        gm.addWidget(self.tx_line, 6, 2)
+        add = QPushButton("ADD A FONT FILE…")
+        add.setToolTip("Use a font that isn't installed: pick a .ttf or .otf file. Hunter keeps its own copy.")
+        add.clicked.connect(self._add_font_file)
+        gm.addWidget(add, 7, 1, Qt.AlignLeft)
+        more = QLabel("fonts on this computer are all listed; add others from a file")
+        more.setObjectName("dim")
+        more.setWordWrap(True)
+        gm.addWidget(more, 8, 1, 1, 3)
+
+        self.sample = QLabel()
+        self.sample.setMinimumHeight(40)
+        self.sample.setWordWrap(True)
+        gm.addWidget(self.sample, 9, 0, 1, 4)
+        self._sample_role = "tx"
+        self.more_btn.toggled.connect(self._show_more)
+        self._show_more(open_)
+
+        g = QGridLayout()
+        g.setHorizontalSpacing(10)
         g.addWidget(QLabel("TEXT COLOUR"), 1, 0)
         self.text_btn = QPushButton()
         self.text_btn.setToolTip("Labels and plain text")
@@ -101,6 +187,8 @@ class SettingsDialog(QDialog):
         g.addWidget(self.disp_btn, 2, 1, 1, 2)
         g.setColumnStretch(1, 1)
         lay.addLayout(g)
+        lay.addWidget(self.more_btn)
+        lay.addWidget(self.more_box)
 
         # Buttons -----------------------------------------------------------------
         row = QHBoxLayout()
@@ -129,16 +217,110 @@ class SettingsDialog(QDialog):
             txt = "now showing: your own image"
         self.bg_lbl.setText(txt)
         self.bg_lbl.setToolTip(cr["page"] if cr and p.parent != theme.ASSETS else "")
-        self.size_lbl.setText(f"{self.size.value()}%")
+        self.size_spin.blockSignals(True)
+        self.size_spin.setValue(self.size.value())
+        self.size_spin.blockSignals(False)
+        self._show_sample(self._sample_role)
         for btn, col in ((self.text_btn, theme.TEXT), (self.disp_btn, theme.FG)):
             q = QColor(col)
             ink = "#000" if q.lightness() > 140 else "#fff"
             btn.setText(col.upper())
             btn.setStyleSheet(f"QPushButton {{ background: {col}; color: {ink}; border: 2px solid #111; }}")
 
+    # ---------------------------------------------------------------- fonts
+    def _show_more(self, on: bool):
+        self.more_btn.setText(("[-] " if on else "[+] ") + "FONTS && FINE-TUNING")       # "&&" shows a plain "&" on a button
+        self.more_box.setVisible(on)
+        self.settings.setValue("appearance_more", on)
+        self.adjustSize()
+
+    def _spin(self, lo, hi, suffix, value, tip):
+        sp = QSpinBox()
+        sp.setRange(lo, hi)
+        sp.setSuffix(suffix)
+        sp.setValue(int(value))
+        sp.setToolTip(tip + " (type a number, or use the arrows / mouse wheel)")
+        sp.setKeyboardTracking(False)            # typing "120" applies 120, not 1, 12, then 120
+        sp.setMinimumWidth(82)
+        return sp
+
+    @staticmethod
+    def _font_now(role):
+        return {"head": theme.HEAD_FONT, "body": theme.BODY_FONT, "lcd": theme.LCD_FONT, "tx": theme.TX_FONT}[role]
+
+    def _set(self, key, value):
+        self.settings.setValue(key, value)
+        role = {"tx_px": "tx", "tx_line": "tx"}.get(key, key.replace("scale_", ""))
+        self._sample_role = role if role in theme.ROLES else self._sample_role
+        self._apply_timer.start()
+
+    def _font_picked(self, role, family):
+        if family == self._font_now(role):
+            return
+        self._set(f"font_{role}", family)
+
+    def _default_font(self, role):
+        self.settings.remove(f"font_{role}")
+        self.settings.remove("tx_px" if role == "tx" else f"scale_{role}")
+        if role == "tx":
+            self.settings.remove("tx_line")
+        self._sample_role = role
+        self._apply()
+        cb, sp = self.font_cb[role], self.font_size[role]
+        cb.blockSignals(True)
+        cb.setCurrentFont(QFont(self._font_now(role)))
+        cb.blockSignals(False)
+        sp.blockSignals(True)
+        sp.setValue(theme.TX_PX if role == "tx" else 100)
+        sp.blockSignals(False)
+        if role == "tx":
+            self.tx_line.blockSignals(True)
+            self.tx_line.setValue(round(theme.TX_LINE * 100))
+            self.tx_line.blockSignals(False)
+
+    def _add_font_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Add a font", str(Path.home()), "Fonts (*.ttf *.otf *.ttc)")
+        if not path:
+            return
+        fams = theme.add_font_file(path)
+        if not fams:
+            QMessageBox.warning(self, "ADD A FONT", "That file couldn't be read as a font.")
+            return
+        for cb in self.font_cb.values():           # refresh the lists so the new font shows up
+            cur = cb.currentFont()
+            cb.blockSignals(True)
+            cb.setWritingSystem(cb.writingSystem())
+            cb.setCurrentFont(cur)
+            cb.blockSignals(False)
+        QMessageBox.information(self, "ADD A FONT", f"Added \"{fams[0]}\". Pick it from any of the FONT lists.")
+
+    def _show_sample(self, role):
+        """A line of text in the font and size of whatever you last changed."""
+        fam = self._font_now(role).replace("'", "")
+        if role == "tx":
+            px, col, bg = theme.TX_PX, theme.TEXT, theme.LCD_BG
+            text = "[0:12]  Ashburn, Virginia handles a huge share of the world's internet traffic."
+        else:
+            base = {"head": 14, "body": 11, "lcd": 10}[role]
+            px = theme.fpx(role, base)
+            col, bg = (theme.FG, theme.LCD_BG) if role == "lcd" else (theme.TEXT, "transparent")
+            text = {"head": "HUNT  ·  COPY  ·  TRANSCRIPT", "body": "Frame-accurate cuts · also save subtitles",
+                    "lcd": "https://www.youtube.com/watch?v=dQw4w9WgXcQ  1080p"}[role]
+        self.sample.setText(text)
+        self.sample.setMinimumHeight(px * 3 + 16)       # room for two wrapped lines at this size
+        self.sample.updateGeometry()
+        self.more_box.layout().invalidate()                # make the fold-out re-measure, then the window
+        self.more_box.adjustSize()
+        self.layout().activate()
+        self.adjustSize()
+        self.sample.setStyleSheet(f"font-family: '{fam}'; font-size: {px}px; color: {col}; background: {bg}; "
+                                  "padding: 6px; border: 1px solid #333;")
+
     def _size_moved(self, v):
-        self.size_lbl.setText(f"{v}%")
-        if not self.size.isSliderDown():          # keyboard / click on the track: apply right away
+        self.size_spin.blockSignals(True)
+        self.size_spin.setValue(v)
+        self.size_spin.blockSignals(False)
+        if not self.size.isSliderDown():          # keyboard / click on the track / number box: apply right away
             self._apply_size()
 
     def _apply_size(self):
@@ -158,6 +340,17 @@ class SettingsDialog(QDialog):
         self.size.setValue(100)
         self.size.blockSignals(False)
         self._apply()
+        for role, cb in self.font_cb.items():       # show the defaults again
+            cb.blockSignals(True)
+            cb.setCurrentFont(QFont(self._font_now(role)))
+            cb.blockSignals(False)
+        for role, sp in self.font_size.items():
+            sp.blockSignals(True)
+            sp.setValue(theme.TX_PX if role == "tx" else 100)
+            sp.blockSignals(False)
+        self.tx_line.blockSignals(True)
+        self.tx_line.setValue(round(theme.TX_LINE * 100))
+        self.tx_line.blockSignals(False)
 
     def _pick_bg(self):
         dlg = header_picker.HeaderPicker(self)
@@ -181,6 +374,7 @@ class SettingsDialog(QDialog):
         self.window_.backdrop.reload_header()
 
     def _apply(self):
+        self._apply_timer.stop()
         load_look(self.settings)
         self.apply_cb()
         self._refresh()

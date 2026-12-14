@@ -8,11 +8,12 @@ from __future__ import annotations
 import bisect
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QSplitter, QTextEdit, QVBoxLayout, QWidget)
+                               QPushButton, QSplitter, QTextEdit, QVBoxLayout, QWidget)
 
 import captions as cap
+import theme
 
 PARAGRAPH_GAP = 30.0          # start a new timestamped paragraph about every 30 s of speech
 
@@ -27,6 +28,7 @@ class TranscriptWindow(QWidget):
     seekRequested = Signal(float)              # play from here
     sectionChosen = Signal(float, float)       # highlighted words -> cut from start to end
     trackWanted = Signal(object)               # cap.Track the user picked (the main window fetches it)
+    sizeChanged = Signal(int)                  # A- / A+ pressed: the new text size in pixels (saved by the app)
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Window)
@@ -50,6 +52,12 @@ class TranscriptWindow(QWidget):
         top.addStretch(1)
         self.status = QLabel("")
         top.addWidget(self.status)
+        for label, step, tip in (("A−", -1, "Smaller transcript text"), ("A+", 1, "Bigger transcript text")):
+            b = QPushButton(label)
+            b.setToolTip(tip + " (more font and size options in APPEARANCE)")
+            b.setFixedWidth(44)
+            b.clicked.connect(lambda _=False, d=step: self._bump_size(d))
+            top.addWidget(b)
         lay.addLayout(top)
 
         srow = QHBoxLayout()
@@ -67,10 +75,13 @@ class TranscriptWindow(QWidget):
         split = QSplitter(Qt.Vertical)
         self.results = QListWidget()
         self.results.setVisible(False)
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.results.setTextElideMode(Qt.ElideRight)          # long matches end in "…" (full text in tooltip)
         self.results.itemClicked.connect(self._hit_clicked)
         self.results.itemActivated.connect(self._hit_clicked)
         split.addWidget(self.results)
-        self.text = QPlainTextEdit(readOnly=True)
+        self.text = QTextEdit(readOnly=True)       # (QTextEdit rather than QPlainTextEdit: it honours line spacing)
+        self.text.setAcceptRichText(False)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         self.text.viewport().installEventFilter(self)
         self.text.installEventFilter(self)
@@ -79,12 +90,36 @@ class TranscriptWindow(QWidget):
         split.setStretchFactor(1, 3)
         lay.addWidget(split, 1)
 
+        self.restyle()
         self.hint = QLabel("highlight words to cut exactly that part · click a line to play from it")
         self.hint.setObjectName("dim")
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
         self._hits: list[cap.Hit] = []
         self._hit_i = -1
+
+    # ---------------------------------------------------------------- look
+    def restyle(self):
+        """Apply the transcript font, size and spacing from APPEARANCE (or A- / A+)."""
+        css = theme.transcript_css()
+        self.text.setStyleSheet(f"QTextEdit {{ {css} padding: 8px; }}")
+        self.results.setStyleSheet(f"QListWidget {{ {css} font-size: {max(8, theme.TX_PX - 1)}px; }}")
+        self._space_lines()
+
+    def _space_lines(self):
+        doc = self.text.document()
+        if doc.isEmpty():
+            return
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(round(theme.TX_LINE * 100), int(QTextBlockFormat.LineHeightTypes.ProportionalHeight.value))
+        cur = QTextCursor(doc)
+        cur.select(QTextCursor.Document)
+        cur.mergeBlockFormat(fmt)
+
+    def _bump_size(self, d: int):
+        theme.TX_PX = max(8, min(60, theme.TX_PX + d))
+        self.restyle()
+        self.sizeChanged.emit(theme.TX_PX)
 
     # ---------------------------------------------------------------- filling in
     def show_message(self, msg: str):
@@ -128,6 +163,7 @@ class TranscriptWindow(QWidget):
         self._starts = [s for s, _ in spans]
         self._current = -1
         self.text.setPlainText("".join(parts))
+        self._space_lines()
         self.status.setText(f"{len(cues)} lines")
         self._run_search()
 
@@ -144,7 +180,12 @@ class TranscriptWindow(QWidget):
         self.text.setTextCursor(cur)
         self.text.blockSignals(False)
         if scroll:
-            self.text.centerCursor()
+            self._center_cursor()
+
+    def _center_cursor(self):
+        sb = self.text.verticalScrollBar()
+        r = self.text.cursorRect()
+        sb.setValue(sb.value() + r.center().y() - self.text.viewport().height() // 2)
 
     def set_position(self, t: float):
         """Shade the line being spoken at time t (called as the player plays)."""
