@@ -400,8 +400,18 @@ def _with_cookie_fallback(fn, cookies_browser: str, auth: "Auth | None" = None, 
         if "requested format is not available" in msg and resolve_browser(cookies_browser):
             # Logged-in requests can get fewer formats (YouTube especially): try once without logins.
             return _with_cookie_fallback(fn, "None", auth, extra)
-        if any(h in msg for h in _BLOCK_HINTS) and _impersonation_available() and not (extra or {}).get("impersonate"):
-            return fn(_impersonate(opts_for(cookies_browser)))
+        if any(h in msg for h in _BLOCK_HINTS) and not (extra or {}).get("impersonate"):
+            if resolve_browser(cookies_browser) and not (extra or {}).get("_tried_plain"):
+                # Some sites (TikTok especially) refuse your logins when they arrive with a different
+                # browser's identity, but serve public videos fine without them. Try that first.
+                try:
+                    return _with_cookie_fallback(fn, "None", auth, {**(extra or {}), "_tried_plain": True})
+                except Cancelled:
+                    raise
+                except Exception:  # noqa: BLE001 - fall back to the old way: pretend to be Chrome, with logins
+                    pass
+            if _impersonation_available():
+                return fn(_impersonate(opts_for(cookies_browser)))
         if login_wall(msg) and not (extra or {}).get("_no_sweep"):
             return _past_login_wall(fn, cookies_browser, opts_for, e)
         if any(h in msg for h in _NET_HINTS) and not (extra or {}).get("source_address"):
@@ -555,27 +565,42 @@ def forget_probe(url: str):
             del _probe_cache[k]
 
 
+def _host(url: str) -> str:
+    return (url.split("/")[2] if "://" in url else url).lower() + "/"
+
+
+def lookup_without_logins_first(url: str) -> bool:
+    """Sites that tend to work worse with your browser's logins than without them, for public videos:
+    YouTube (fewer formats) and TikTok (refuses logins that don't match the request's browser)."""
+    return is_youtube(url) or bool(re.search(r"(^|\.)tiktok\.com(/|$|:)", _host(url)))
+
+
 def is_youtube(url: str) -> bool:
     return bool(re.search(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)(/|$|:)",
                           (url.split("/")[2] if "://" in url else url).lower() + "/"))
 
 
 def _probe_uncached(url: str, cookies_browser: str = "None", auth: "Auth | None" = None) -> VideoInfo:
+    used_logins = []
+
     def run(opts):
         with yt_dlp.YoutubeDL(opts) as ydl:
-            return ydl.sanitize_info(ydl.extract_info(url, download=False))
+            raw = ydl.sanitize_info(ydl.extract_info(url, download=False))
+        used_logins.append(bool(opts.get("cookiefile")))
+        return raw
 
     info = None
-    if is_youtube(url) and resolve_browser(cookies_browser):
+    if lookup_without_logins_first(url) and resolve_browser(cookies_browser):
         # YouTube with your browser's logins often hands back no usable video streams ("Requested format
-        # is not available"), so look it up without them and only use them if YouTube asks for a login
-        # (age-restricted, private, members-only).
+        # is not available"), and TikTok refuses logins that don't match the request's browser, so look
+        # it up without them and only use them if the site asks for a login (age-restricted, private,
+        # members-only). TikTok also gets one try with logins after any other failure.
         try:
             info = _with_cookie_fallback(run, "None", auth, {"_no_sweep": True})
         except Cancelled:
             raise
         except Exception as e:  # noqa: BLE001
-            if not login_wall(str(e)):
+            if not login_wall(str(e)) and is_youtube(url):
                 raise
     if info is None:
         info = _with_cookie_fallback(run, cookies_browser, auth)
@@ -584,6 +609,8 @@ def _probe_uncached(url: str, cookies_browser: str = "None", auth: "Auth | None"
         if not entries:
             raise RuntimeError("That link is a playlist/post with no downloadable video.")
         info = entries[0]
+    # Remember whether this worked without your logins, so the download goes the same way.
+    info["_hunter_logins"] = used_logins[-1] if used_logins else True
     return _video_info_from_raw(info, url)
 
 
@@ -1001,6 +1028,8 @@ def download(req: "DownloadRequest",
             req.info_raw = None
     if is_cancelled():
         raise Cancelled()
+    if (req.info_raw or {}).get("_hunter_logins") is False:
+        req.cookies_browser = "None"            # the lookup worked without logins: download the same way
     identity = _identity(req)
     req._identity = identity
     with _reserve_lock:
