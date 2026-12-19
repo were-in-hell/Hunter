@@ -166,5 +166,24 @@ class Packaging(unittest.TestCase):
         self.assertEqual(info.external_attr >> 16 & 0o111, 0o111)       # still double-clickable on a Mac
 
 
+    def test_signed_bridge_goes_into_its_own_zip(self):
+        import shutil
+        import make_release
+        t = temp_dir(self)
+        for name in ("win", "mac"):
+            b = t / name
+            shutil.copytree(make_release.ROOT / "premiere_bridge", b)
+            (b / "META-INF").mkdir()
+            (b / "META-INF" / "signatures.xml").write_text(name)
+        win, mac = make_release.build(t / "out", t / "win", t / "mac")
+        for z, name in ((win, "win"), (mac, "mac")):
+            zf = zipfile.ZipFile(z)
+            self.assertEqual(zf.read("Hunter/premiere_bridge/META-INF/signatures.xml").decode(), name)
+            names = zf.namelist()
+            self.assertEqual(len(names), len(set(names)))                       # no doubled-up files
+            self.assertNotIn("Hunter/sign_bridge.py", names)
+            self.assertIn("Hunter/premiere_bridge/CSXS/manifest.xml", names)
+
+
 if __name__ == "__main__":
     unittest.main()

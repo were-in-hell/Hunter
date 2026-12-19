@@ -57,12 +57,12 @@ def install() -> str:
     shutil.copytree(EXT_SRC, dest)
     if IS_WINDOWS:
         import winreg
-        for v in range(9, 15):                       # CEP 9 … 14 covers Premiere 2019 → 2026+
+        for v in range(9, 21):                       # CEP 9 … 20: Premiere 2019 → 2027 and later
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Adobe\CSXS.{v}") as k:
                 winreg.SetValueEx(k, "PlayerDebugMode", 0, winreg.REG_SZ, "1")
     elif IS_MAC:
         import subprocess
-        for v in range(9, 15):
+        for v in range(9, 21):
             subprocess.run(["defaults", "write", f"com.adobe.CSXS.{v}", "PlayerDebugMode", "1"],
                            capture_output=True, timeout=10)
         try:            # make sure Premiere reads the fresh value rather than a cached one

@@ -202,6 +202,11 @@ To build the zips on your own computer instead: `python make_release.py` (they l
 - **Light on older computers**: lookups you're waiting on never queue behind background work (checking Resolve, looking up other videos on a page, scanning for projects). The built-in web browser only loads when SNIFF or stream-catching first needs it. The header doesn't redraw while nothing is happening. YouTube's filmstrip uses YouTube's own preview strips instead of decoding a frame per thumbnail. With Resolve open, Hunter checks on it far less often.
 - Hunter warms up the site list and your browser's logins at launch, so the first lookup is quicker. If a connection error looks like a bad IPv6 route, it retries over IPv4.
 
+## Premiere and Resolve versions
+
+- **Premiere Pro 2026 and 2027**: recent versions refuse to load extensions that aren't signed, even with Adobe's developer switch on. From 1.0.5 the Hunter Bridge comes signed (each release signs it with Adobe's own signing tool, separately for Windows and Mac). After updating, restart Premiere so it loads the new bridge. Adobe plans to switch this kind of extension (CEP) off by default in December 2028 and remove it in December 2029; the bridge will need rebuilding for Adobe's newer system (UXP) before then.
+- **DaVinci Resolve 21.1**: Blackmagic moved scripting to Resolve Studio. That doesn't change Hunter: pasting into Resolve has always needed Studio (with Preferences → System → General → "External scripting using" set to Local), and download folders for the free version are worked out from Resolve's project files, not scripting.
+
 ## Mac notes
 
 - **Untested on a real Mac so far.** If something misbehaves, the message under the bar or the bridge line usually says why.
