@@ -33,7 +33,9 @@ jobs:
   # Premiere 2026/2027 only load signed extensions. Adobe says to sign on the system it will run on,
   # so the bridge is signed once on Windows and once on a Mac.
   sign:
+    continue-on-error: true      # signing must never hold up a release: without it, the old unsigned bridge ships
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -63,7 +65,11 @@ jobs:
         run: sudo softwareupdate --install-rosetta --agree-to-license || true
       - name: Sign the bridge
         shell: bash
-        run: python sign_bridge.py "./zxpsign$([ '${{ matrix.name }}' = win ] && echo .exe)" "signed-${{ matrix.name }}"
+        run: |
+          # Adobe's tool uses OpenSSL, which wants a "random state" file it can read and write.
+          export RANDFILE="$RUNNER_TEMP/.rnd"
+          python -c "import os; open(os.environ['RANDFILE'], 'wb').write(os.urandom(1024))"
+          python sign_bridge.py "./zxpsign$([ '${{ matrix.name }}' = win ] && echo .exe)" "signed-${{ matrix.name }}"
       - uses: actions/upload-artifact@v4
         with:
           name: bridge-${{ matrix.name }}
@@ -72,6 +78,7 @@ jobs:
 
   release:
     needs: [test, sign]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,15 +88,23 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: bridge-win
           path: signed-win
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: bridge-mac
           path: signed-mac
       - name: Build zips
-        run: python make_release.py --check "$TAG" --bridge-win signed-win --bridge-mac signed-mac
+        run: |
+          args=""
+          if [ -f signed-win/META-INF/signatures.xml ]; then args="$args --bridge-win signed-win"
+          else echo "::warning::The Windows bridge wasn't signed this time (see the sign job). Shipping it unsigned."; fi
+          if [ -f signed-mac/META-INF/signatures.xml ]; then args="$args --bridge-mac signed-mac"
+          else echo "::warning::The Mac bridge wasn't signed this time (see the sign job). Shipping it unsigned."; fi
+          python make_release.py --check "$TAG" $args
       - name: Attach zips to the release
         env:
           GH_TOKEN: ${{ github.token }}
