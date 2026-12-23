@@ -801,7 +801,7 @@ class MainWindow(QMainWindow):
         foot.addWidget(self.lib_lbl, 1)
         foot.addWidget(lib_btn)
         foot.addSpacing(10)
-        set_btn = QPushButton("APPEARANCE")
+        set_btn = QPushButton("PREFERENCES")
         set_btn.setToolTip("Background picture, font size, text and display colours")
         set_btn.clicked.connect(self.open_settings)
         foot.addWidget(set_btn)
