@@ -37,7 +37,7 @@ def load_look(settings):
 class SettingsDialog(QDialog):
     def __init__(self, window, settings, apply_cb):
         super().__init__(window)
-        self.setWindowTitle("HUNTER :: APPEARANCE")
+        self.setWindowTitle("HUNTER :: PREFERENCES")
         self.window_ = window
         self.settings = settings
         self.apply_cb = apply_cb             # re-skins the whole app
