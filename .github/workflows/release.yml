@@ -47,6 +47,7 @@ jobs:
             tool: macOS/ZXPSignCmd
             sha256: bc773fae0b97416fc7a462e7dadcc00270428a9913480c9b78b5606ff1cfb095
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,6 +104,12 @@ jobs:
           if [ -f signed-win/META-INF/signatures.xml ]; then args="$args --bridge-win signed-win"
           else echo "::warning::The Windows bridge wasn't signed this time (see the sign job). Shipping it unsigned."; fi
           if [ -f signed-mac/META-INF/signatures.xml ]; then args="$args --bridge-mac signed-mac"
+          elif [ -f signed-win/META-INF/signatures.xml ]; then
+            # GitHub's Mac machines are often unavailable. The signature itself works on any system (the
+            # bridge has no symlinks, which is what Adobe's sign-on-each-system advice is about), so the
+            # Mac zip gets the bridge signed on Windows.
+            args="$args --bridge-mac signed-win"
+            echo "::notice::No Mac machine was available to sign on, so the Mac zip uses the bridge signed on Windows."
           else echo "::warning::The Mac bridge wasn't signed this time (see the sign job). Shipping it unsigned."; fi
           python make_release.py --check "$TAG" $args
       - name: Attach zips to the release
