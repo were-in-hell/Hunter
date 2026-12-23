@@ -30,8 +30,9 @@ jobs:
       - name: Self-checks
         run: python -W ignore -m unittest discover -s tests
 
-  # Premiere 2026/2027 only load signed extensions. Adobe says to sign on the system it will run on,
-  # so the bridge is signed once on Windows and once on a Mac.
+  # Premiere 2026/2027 only load signed extensions. The bridge is signed on Windows and that signed
+  # copy goes in both zips: GitHub's Mac machines are too often unavailable to sign on, and Adobe's
+  # sign-on-each-system advice is about symlinks, which the bridge doesn't have.
   sign:
     continue-on-error: true      # signing must never hold up a release: without it, the old unsigned bridge ships
     strategy:
@@ -42,10 +43,6 @@ jobs:
             name: win
             tool: x64/ZXPSignCmd.exe
             sha256: ffc2223167225ce61d024eb463fc5ad1a1be16133f99ef334a646f7311916c98
-          - os: macos-latest
-            name: mac
-            tool: macOS/ZXPSignCmd
-            sha256: bc773fae0b97416fc7a462e7dadcc00270428a9913480c9b78b5606ff1cfb095
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -61,9 +58,6 @@ jobs:
           curl -sSfL -o zxpsign "$ZXP_BASE/${{ matrix.tool }}"
           python -c "import hashlib,sys; h=hashlib.sha256(open('zxpsign','rb').read()).hexdigest(); print(h); sys.exit(h != '${{ matrix.sha256 }}')"
           if [ "${{ matrix.name }}" = "win" ]; then mv zxpsign zxpsign.exe; else chmod +x zxpsign; fi
-      - name: Rosetta (Adobe's Mac tool is built for Intel Macs)
-        if: matrix.name == 'mac'
-        run: sudo softwareupdate --install-rosetta --agree-to-license || true
       - name: Sign the bridge
         shell: bash
         run: |
@@ -93,11 +87,6 @@ jobs:
         with:
           name: bridge-win
           path: signed-win
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: bridge-mac
-          path: signed-mac
       - name: Build zips
         run: |
           args=""
@@ -109,7 +98,7 @@ jobs:
             # bridge has no symlinks, which is what Adobe's sign-on-each-system advice is about), so the
             # Mac zip gets the bridge signed on Windows.
             args="$args --bridge-mac signed-win"
-            echo "::notice::No Mac machine was available to sign on, so the Mac zip uses the bridge signed on Windows."
+            echo "::notice::Both zips use the bridge signed on Windows."
           else echo "::warning::The Mac bridge wasn't signed this time (see the sign job). Shipping it unsigned."; fi
           python make_release.py --check "$TAG" $args
       - name: Attach zips to the release
