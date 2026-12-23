@@ -54,7 +54,7 @@ class TranscriptWindow(QWidget):
         top.addWidget(self.status)
         for label, step, tip in (("A−", -1, "Smaller transcript text"), ("A+", 1, "Bigger transcript text")):
             b = QPushButton(label)
-            b.setToolTip(tip + " (more font and size options in APPEARANCE)")
+            b.setToolTip(tip + " (more font and size options in PREFERENCES)")
             b.setFixedWidth(44)
             b.clicked.connect(lambda _=False, d=step: self._bump_size(d))
             top.addWidget(b)
