@@ -1438,7 +1438,7 @@ class MainWindow(QMainWindow):
         """A one-line read-out of HOW the video was found — handy when something goes wrong."""
         sl = info.raw.get("slice") or {}
         if not self._found_video(info):
-            return ("The prey escaped!",
+            return ("I've failed you, my liege!",
                     "Hunter found something here, but not a whole video: a fragment, a placeholder, or a live "
                     "stream. Try SNIFF, or if the site needs you logged in, check [04] ACCESS.")
         if sl.get("headers"):
