@@ -78,7 +78,7 @@ Passwords are never saved to disk.
 
 ### Paste
 
-1. In Hunter, select a finished download and press **COPY** (Ctrl+Shift+C / ⌘⇧C).
+1. In Hunter, select a finished download and press **COPY**, or **Ctrl+C / ⌘C**. The highlight blinks to show it was copied. Ctrl+C only copies a clip when one is selected in the download list and no text is selected anywhere else; with text selected, it copies the text as usual.
 2. In Premiere:
    - **Ctrl+V** (Mac: **⌘V**) imports it into the **selected bin**.
    - **Ctrl+Shift+V** (Mac: **⌘⇧V**) **ripple-inserts** it on the **timeline at the playhead**. Everything after the playhead slides over; nothing is overwritten.
@@ -149,6 +149,12 @@ Copying anything else (Ctrl+C / ⌘C) makes Hunter forget its clip, so your norm
   - **Language**: captions written by people are listed first, then the site's automatic ones in the video's own language (plus English/French). YouTube's dozens of machine translations are left out.
   - It works on any site that publishes captions to yt-dlp (YouTube, Vimeo, many news and lecture sites). Videos without captions say so.
 - **ALSO SAVE SUBTITLES (.SRT)** in [03] OUTPUT (off unless you tick it) saves the captions next to each download as "name.en.srt", which Premiere imports as a caption track. It uses the language picked in TRANSCRIPT, otherwise the best one the video has. Cut sections get captions re-timed so they start at 0:00 with the clip. If a video has no captions, the video still downloads and the status line says why there's no .srt.
+
+## Keyboard shortcuts
+
+**APPEARANCE → [+] KEYBOARD SHORTCUTS** lists every shortcut: COPY CLIP (Ctrl+C / ⌘C), GO TO LINK BOX (Ctrl+L / ⌘L) and the CUT player's keys (Space, I, O, ←/→ for a frame, Shift+←/→ for a second). Click a box and press the new keys; **NONE** turns a shortcut off and **DEFAULT** puts it back. Hunter won't let two actions share the same keys and says which one already has them. **RESET SHORTCUTS** restores them all.
+
+Error messages can be selected and copied, and the error box has a **COPY** button that copies the whole message.
 
 ## Credits and free space
 
@@ -234,6 +240,7 @@ Fonts: Audiowide, Silkscreen, Press Start 2P (SIL Open Font License). Details ar
 - `make_release.py`, `.github/workflows/release.yml`: building and publishing releases
 - `perf.py`: the timing log
 - `credits.py`: the credits file
+- `keybinds.py`: keyboard shortcuts
 - `sniffer.py`: the stream catcher
 - `premiere_link.py`, `premiere_bridge/`: the Premiere bridge and the paste-key catch
 - `resolve_link.py`, `resolve_helper.py`: DaVinci Resolve detection and pasting

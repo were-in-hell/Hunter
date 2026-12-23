@@ -4,11 +4,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFontComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout,
-                               QMessageBox, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget)
+                               QKeySequenceEdit, QMessageBox, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 import header_picker
+import keybinds
 import theme
 
 FONT_KEYS = tuple(f"font_{r}" for r in theme.ROLES)
@@ -190,6 +191,52 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.more_btn)
         lay.addWidget(self.more_box)
 
+        # Keyboard shortcuts --------------------------------------------------------
+        lay.addWidget(head("KEYBOARD"))
+        open_k = self.settings.value("appearance_keys", False, type=bool)
+        self.keys_btn = QPushButton()
+        self.keys_btn.setCheckable(True)
+        self.keys_btn.setChecked(open_k)
+        self.keys_btn.setToolTip("Change the keys for copying clips, the link box and the CUT player")
+        self.keys_btn.setStyleSheet("text-align: left; padding-left: 12px;")
+        self.keys_box = QWidget()
+        gk = QGridLayout(self.keys_box)
+        gk.setContentsMargins(12, 0, 0, 0)
+        gk.setHorizontalSpacing(10)
+        gk.setVerticalSpacing(5)
+        self.key_edits = {}
+        for i, (action, label, default) in enumerate(keybinds.ACTIONS):
+            gk.addWidget(QLabel(label), i, 0)
+            ed = QKeySequenceEdit(QKeySequence(keybinds.key_for(self.settings, action)))
+            ed.setMaximumSequenceLength(1)
+            ed.setToolTip(f"Click, then press the keys you want. Default: {keybinds.pretty(default)}")
+            ed.setMinimumWidth(150)
+            ed.editingFinished.connect(lambda a=action, e=ed: self._key_typed(a, e))
+            gk.addWidget(ed, i, 1)
+            clear = QPushButton("NONE")
+            clear.setToolTip("No shortcut for this")
+            clear.clicked.connect(lambda _=False, a=action: self._set_key(a, ""))
+            gk.addWidget(clear, i, 2)
+            d = QPushButton("DEFAULT")
+            d.setToolTip(f"Back to {keybinds.pretty(default)}")
+            d.clicked.connect(lambda _=False, a=action: self._set_key(a, None))
+            gk.addWidget(d, i, 3)
+            self.key_edits[action] = ed
+        n = len(keybinds.ACTIONS)
+        self.keys_msg = QLabel("click a box and press the new keys · COPY CLIP only copies a clip when one is "
+                               "selected in the download list and no text is selected")
+        self.keys_msg.setObjectName("dim")
+        self.keys_msg.setWordWrap(True)
+        gk.addWidget(self.keys_msg, n, 0, 1, 4)
+        reset_k = QPushButton("RESET SHORTCUTS")
+        reset_k.clicked.connect(self._reset_keys)
+        gk.addWidget(reset_k, n + 1, 0, 1, 2, Qt.AlignLeft)
+        gk.setColumnStretch(1, 1)
+        lay.addWidget(self.keys_btn)
+        lay.addWidget(self.keys_box)
+        self.keys_btn.toggled.connect(self._show_keys)
+        self._show_keys(open_k)
+
         # Buttons -----------------------------------------------------------------
         row = QHBoxLayout()
         reset = QPushButton("RESET TEXT")
@@ -228,6 +275,53 @@ class SettingsDialog(QDialog):
             btn.setStyleSheet(f"QPushButton {{ background: {col}; color: {ink}; border: 2px solid #111; }}")
 
     # ---------------------------------------------------------------- fonts
+    # ---------------------------------------------------------------- shortcuts
+    def _show_keys(self, on: bool):
+        self.keys_btn.setText(("[-] " if on else "[+] ") + "KEYBOARD SHORTCUTS")
+        self.keys_box.setVisible(on)
+        self.settings.setValue("appearance_keys", on)
+        self.adjustSize()
+
+    def _key_typed(self, action, ed):
+        keys = ed.keySequence().toString(QKeySequence.PortableText)
+        self._set_key(action, keys)
+
+    def _set_key(self, action, keys):
+        """keys: the new shortcut, "" for none, None for the default."""
+        want = keybinds.DEFAULTS[action] if keys is None else keys
+        other = keybinds.clash(self.settings, action, want)
+        ed = self.key_edits[action]
+        if other:
+            self.keys_msg.setText(f"{keybinds.pretty(want)} is already {other}: pick other keys, or change that one first.")
+            ed.blockSignals(True)
+            ed.setKeySequence(QKeySequence(keybinds.key_for(self.settings, action)))
+            ed.blockSignals(False)
+            return
+        if keys is None:
+            self.settings.remove(f"key_{action}")
+        else:
+            self.settings.setValue(f"key_{action}", keys)
+        ed.blockSignals(True)
+        ed.setKeySequence(QKeySequence(keybinds.key_for(self.settings, action)))
+        ed.blockSignals(False)
+        self.keys_msg.setText(f"{keybinds.LABELS[action]}: {keybinds.pretty(keybinds.key_for(self.settings, action))}")
+        self._keys_changed()
+
+    def _reset_keys(self):
+        for action, _l, _d in keybinds.ACTIONS:
+            self.settings.remove(f"key_{action}")
+            ed = self.key_edits[action]
+            ed.blockSignals(True)
+            ed.setKeySequence(QKeySequence(keybinds.DEFAULTS[action]))
+            ed.blockSignals(False)
+        self.keys_msg.setText("shortcuts are back to the defaults")
+        self._keys_changed()
+
+    def _keys_changed(self):
+        fn = getattr(self.parent(), "apply_keys", None)
+        if fn:
+            fn()
+
     def _show_more(self, on: bool):
         self.more_btn.setText(("[-] " if on else "[+] ") + "FONTS && FINE-TUNING")       # "&&" shows a plain "&" on a button
         self.more_box.setVisible(on)

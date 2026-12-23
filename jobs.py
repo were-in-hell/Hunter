@@ -155,6 +155,8 @@ class JobDelegate(QStyledItemDelegate):
             return super().paint(p, option, index)
         r = option.rect
         selected = bool(option.state & QStyle.State_Selected)
+        if getattr(job, "_flash", False):         # copy confirmation: the highlight blinks
+            selected = not selected
         fg = QColor("#000000") if selected else QColor(theme.FG)
         dim = QColor(theme.LCD_BG) if selected else QColor(theme.FG_DIM)
         bad = QColor("#000000") if selected else QColor(theme.BAD)

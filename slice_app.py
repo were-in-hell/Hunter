@@ -15,11 +15,11 @@ import perf
 
 hunter_boot.wait_for_update()          # a site-support update from last close still installing? wait for it
 try:
-    from PySide6.QtCore import (QByteArray, QMimeData, QObject, QPoint, QPointF, QRunnable, QSettings, QSize, Qt, QThreadPool,
+    from PySide6.QtCore import (QByteArray, QEvent, QMimeData, QObject, QPoint, QPointF, QRunnable, QSettings, QSize, Qt, QThreadPool,
                                 QTimer, QUrl, Signal)
     from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
     from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
-                                   QFrame, QGraphicsDropShadowEffect, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                                   QFrame, QGraphicsDropShadowEffect, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPlainTextEdit, QTextEdit,
                                    QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton,
                                    QRadioButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -178,11 +178,12 @@ class Toast(QLabel):
         self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self.hide)
 
-    def pop(self, text: str, ok: bool = True, ms: int = 2600):
+    def pop(self, text: str, ok: bool = True, ms: int = 2000):
+        # Kept small: it often appears over Premiere while you're editing, so it shouldn't shout.
         col = theme.FG if ok else theme.BAD
-        self.setStyleSheet(f"background:#000; color:{col}; border:2px solid {col}; padding:8px 12px;"
-                           f"font-family:'{theme.HEAD_FONT}'; font-size:{theme.fpx('head', 22)}px;")
-        self.setText(("HUNTER >> " if ok else "HUNTER !! ") + text)
+        self.setStyleSheet(f"background:#000; color:{col}; border:1px solid {col}; padding:3px 7px;"
+                           f"font-family:'{theme.BODY_FONT}'; font-size:{theme.fpx('body', 10)}px;")
+        self.setText(("HUNTER › " if ok else "HUNTER ! ") + text)
         self.adjustSize()
         self.move(QCursor.pos() + QPoint(18, 18))
         self.show()
@@ -812,15 +813,26 @@ class MainWindow(QMainWindow):
         foot.addWidget(self.app_upd_btn)
         outer.addLayout(foot)
 
-        QShortcut(QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_selected)
-        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: (self.url_edit.setFocus(), self.url_edit.selectAll()))
-        # Player keys (only while the CUT panel is open; text fields keep their own keys)
-        for key, fn in (("Space", self.player.toggle), ("I", lambda: self._set_bound("in", self.player.position())),
-                        ("O", lambda: self._set_bound("out", self.player.position())),
-                        ("Left", lambda: self.player.nudge(-1 / 30)), ("Right", lambda: self.player.nudge(1 / 30)),
-                        ("Shift+Left", lambda: self.player.nudge(-1)), ("Shift+Right", lambda: self.player.nudge(1))):
-            sc = QShortcut(QKeySequence(key), self)
-            sc.activated.connect(lambda fn=fn: self.cut_box.isVisible() and self.info and fn())
+        # Keyboard shortcuts (changeable in APPEARANCE → KEYBOARD SHORTCUTS). Player keys only work
+        # while the CUT panel is open; text fields keep their own keys.
+        cut = lambda fn: (lambda: self.cut_box.isVisible() and self.info and fn())
+        actions = {
+            "copy_clip": self._copy_key,
+            "focus_link": lambda: (self.url_edit.setFocus(), self.url_edit.selectAll()),
+            "play": cut(self.player.toggle),
+            "set_in": cut(lambda: self._set_bound("in", self.player.position())),
+            "set_out": cut(lambda: self._set_bound("out", self.player.position())),
+            "frame_back": cut(lambda: self.player.nudge(-1 / 30)),
+            "frame_fwd": cut(lambda: self.player.nudge(1 / 30)),
+            "sec_back": cut(lambda: self.player.nudge(-1)),
+            "sec_fwd": cut(lambda: self.player.nudge(1)),
+        }
+        self._shortcuts = {}
+        for action, fn in actions.items():
+            sc = QShortcut(self)
+            sc.activated.connect(fn)
+            self._shortcuts[action] = sc
+        self.apply_keys()
 
         self._ranges_changed()
         self._toggle_multi(False)
@@ -2114,6 +2126,47 @@ class MainWindow(QMainWindow):
         self._start(t)
 
     # ------------------------------------------------------------ copy/paste
+    def apply_keys(self):
+        """Set every shortcut from your settings (called at start and after APPEARANCE changes)."""
+        import keybinds
+        for action, sc in self._shortcuts.items():
+            sc.setKey(QKeySequence(keybinds.key_for(self.settings, action)))
+
+    def _copy_key(self):
+        """The COPY CLIP key (Ctrl+C / ⌘C by default). If text is selected anywhere, that text is copied as
+        usual; a clip is only copied when it's selected in the download list and no text is."""
+        fw = QApplication.focusWidget()
+        if isinstance(fw, QLineEdit) and fw.hasSelectedText():
+            fw.copy()
+            return
+        if isinstance(fw, (QTextEdit, QPlainTextEdit)) and fw.textCursor().hasSelection():
+            fw.copy()
+            return
+        if isinstance(fw, QComboBox) and fw.lineEdit() and fw.lineEdit().hasSelectedText():
+            fw.lineEdit().copy()
+            return
+        if isinstance(fw, QLabel) and fw.hasSelectedText():
+            QApplication.clipboard().setText(fw.selectedText())
+            return
+        jobs = [j for j in self.jobs.jobs(selected_only=True) if j.state == "DONE"]
+        if not jobs:
+            if self.jobs.jobs(selected_only=True):
+                self.status_lbl.setText("> that download isn't finished yet.")
+            return                                   # nothing selected: the key does nothing
+        self._flash_jobs(jobs)
+        self.copy_selected()
+
+    def _flash_jobs(self, jobs):
+        """Blink the copied rows' highlight twice, to show the copy happened."""
+        steps = [True, False, True, False]
+        def step(i=0):
+            for j in jobs:
+                j._flash = steps[i]
+            self.jobs.viewport().update()
+            if i + 1 < len(steps):
+                QTimer.singleShot(90, lambda: step(i + 1))
+        step()
+
     def copy_selected(self):
         jobs = [j for j in self.jobs.jobs(selected_only=True) if j.state == "DONE"]
         if not jobs:
@@ -2306,6 +2359,8 @@ class MainWindow(QMainWindow):
         apply_theme(QApplication.instance())
         tl_mod.ACCENT = QColor(theme.FG)
         tl_mod.ACCENT_DIM = QColor(theme.FG_DIM)
+        if getattr(self, "_shortcuts", None):
+            self.apply_keys()
         if self._tx_win is not None:
             self._tx_win.restyle()
         self.jobs.relayout()
@@ -2627,7 +2682,17 @@ class MainWindow(QMainWindow):
         else:
             hint = "\n\nIf a site that used to work has stopped, hit UPDATE SITE SUPPORT."
         self.status_lbl.setText("> fault — see details.")
-        QMessageBox.warning(self, "HUNTER :: FAULT", msg[:1500] + hint)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("HUNTER :: FAULT")
+        box.setText(msg[:1500] + hint)
+        copy = box.addButton("COPY", QMessageBox.ActionRole)
+        copy.setToolTip("Copy the whole error message (to paste into a message or search)")
+        box.addButton(QMessageBox.Ok)
+        # COPY shouldn't close the box: copy, say so, and stay open.
+        copy.clicked.disconnect()
+        copy.clicked.connect(lambda: (QApplication.clipboard().setText(msg + hint), copy.setText("COPIED ✓")))
+        box.exec()
 
     def _abort(self, jobs):
         for j in jobs:
@@ -2939,6 +3004,15 @@ def apply_theme(app: QApplication):
     app.setStyleSheet(theme.stylesheet())
 
 
+class _SelectableMessages(QObject):
+    """Every message box in Hunter gets selectable text, so errors can be copied and pasted."""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Show and isinstance(obj, QMessageBox):
+            obj.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        return False
+
+
 def main():
     core.hide_own_console()
     core.clear_cookie_files()                  # in case Hunter didn't get to tidy up last time (crash, power cut)
@@ -2959,6 +3033,8 @@ def main():
     app.setApplicationName(APP)
     settings_dialog.load_look(QSettings(APP, APP))
     apply_theme(app)
+    app._selectable_messages = _SelectableMessages(app)
+    app.installEventFilter(app._selectable_messages)
     app._wheel_guard = WheelGuard(app)
     app.installEventFilter(app._wheel_guard)
     icon = HERE / "assets" / "logo.png"

@@ -838,6 +838,23 @@ def space_check(folder: Path, size: int, *, sections=None, duration: float | Non
     return {"ok": ok, "known": bool(size), "need": need, "free": free, "drive": drive_label(folder)}
 
 
+def _drop_temp(path, reader: "threading.Thread | None" = None):
+    """Delete a temporary file without ever failing the job over it.
+
+    On Windows a file can't be deleted while anything has it open, and the progress reader opens the
+    cut-progress file every 0.4 s, so: let the reader finish first, retry briefly, then give up quietly
+    (leftovers in the temp folder are cleared when Hunter next starts)."""
+    import time as _t
+    if reader is not None and reader.is_alive():
+        reader.join(timeout=1.5)
+    for _ in range(10):
+        try:
+            Path(path).unlink(missing_ok=True)
+            return
+        except OSError:
+            _t.sleep(0.1)
+
+
 def _parallel_streams(req: "DownloadRequest", opts: dict, name: str, on_progress, is_cancelled) -> list[Path] | None:
     """Download the video and audio streams at the same time (two connections), then
     merge them — converting at the same time if Premiere 2025 needs it — in one ffmpeg pass.
@@ -1223,13 +1240,13 @@ def _download(req: "DownloadRequest", on_progress, is_cancelled) -> list[Path]:
                                      name, on_progress, is_cancelled)
         except Cancelled:
             stop_watch.set()
-            Path(progress_file).unlink(missing_ok=True)
+            _drop_temp(progress_file, watcher)
             raise
         except Exception:  # noqa: BLE001 - fall back to the standard route below
             fast = None
         if fast:
             stop_watch.set()
-            Path(progress_file).unlink(missing_ok=True)
+            _drop_temp(progress_file, watcher)
             return fast
 
     def run_adaptive():
@@ -1251,13 +1268,13 @@ def _download(req: "DownloadRequest", on_progress, is_cancelled) -> list[Path]:
             single = _fast_single(req, name, on_progress, is_cancelled)
         except Cancelled:
             stop_watch.set()
-            Path(progress_file).unlink(missing_ok=True)
+            _drop_temp(progress_file, watcher)
             raise
         except Exception:  # noqa: BLE001
             single = None
         if single:
             stop_watch.set()
-            Path(progress_file).unlink(missing_ok=True)
+            _drop_temp(progress_file, watcher)
             _clear_speed(id(req))
             return single
 
@@ -1280,7 +1297,7 @@ def _download(req: "DownloadRequest", on_progress, is_cancelled) -> list[Path]:
             run_adaptive()
     finally:
         stop_watch.set()
-        Path(progress_file).unlink(missing_ok=True)
+        _drop_temp(progress_file, watcher)
         _clear_speed(id(req))
     # De-dupe while keeping order (post_hooks can fire more than once).
     paths = list(dict.fromkeys(p for p in finished if p.exists()))
