@@ -83,7 +83,7 @@ class LookupThenDownload(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): pass
             def sanitize_info(self, x): return x
-            def extract_info(self, url, download=False):
+            def extract_info(self, url, download=False, **kw):
                 if self.opts.get("cookiefile") and site_refuses_logins:
                     raise RuntimeError(FORBIDDEN)
                 return {"id": "1", "title": "clip", "extractor_key": "TikTok", "webpage_url": url, "formats": []}

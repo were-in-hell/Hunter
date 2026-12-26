@@ -2679,6 +2679,13 @@ class MainWindow(QMainWindow):
                     "bots, log in to YouTube in the browser picked under [04] ACCESS.")
         elif "unsupported url" in low:
             hint = "\n\nThat site isn't supported (or the link isn't a video page)."
+        elif "unable to extract" in low or "please report this issue" in low:
+            # The site's plugin in yt-dlp couldn't read the page: usually the site changed, or it's
+            # broken for a while (Bloomberg's has been on and off for years).
+            hint = ("\n\nThe part of Hunter that knows this site couldn't read the page. Press UPDATE SITE SUPPORT "
+                    "first (try nightly too). If it still fails, the site's support is probably broken for now: open "
+                    "the page in your own browser, copy the video's stream link (an address ending in .m3u8 or "
+                    ".mp4) with an extension like cat-catch, and paste that link into Hunter instead.")
         else:
             hint = "\n\nIf a site that used to work has stopped, hit UPDATE SITE SUPPORT."
         self.status_lbl.setText("> fault — see details.")

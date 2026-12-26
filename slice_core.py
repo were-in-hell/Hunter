@@ -580,13 +580,30 @@ def is_youtube(url: str) -> bool:
                           (url.split("/")[2] if "://" in url else url).lower() + "/"))
 
 
+_MEDIA_FILE = re.compile(r"\.(m3u8|mpd|f4m|ism/manifest|mp4|m4v|m4a|mov|webm|mkv|ts|mp3|aac|flac|ogg|opus|wav)$", re.I)
+
+
+def is_media_file_link(url: str) -> bool:
+    """A link straight to a video/stream file (e.g. an .m3u8 copied from cat-catch), not a page."""
+    from urllib.parse import urlsplit
+    try:
+        return bool(_MEDIA_FILE.search(urlsplit(url).path.rstrip("/")))
+    except ValueError:
+        return False
+
+
 def _probe_uncached(url: str, cookies_browser: str = "None", auth: "Auth | None" = None) -> VideoInfo:
     used_logins = []
+    # A link straight to a stream file is read directly. On a site's own address (bloomberg.com, say),
+    # the site's plugin would otherwise claim it, and it only understands that site's pages.
+    direct = is_media_file_link(url)
 
     def run(opts):
         with yt_dlp.YoutubeDL(opts) as ydl:
-            raw = ydl.sanitize_info(ydl.extract_info(url, download=False))
+            raw = ydl.sanitize_info(ydl.extract_info(url, download=False, force_generic_extractor=direct))
         used_logins.append(bool(opts.get("cookiefile")))
+        if direct:
+            raw["_hunter_direct"] = True              # downloads read it directly too (see slice_extras)
         return raw
 
     info = None
@@ -2223,11 +2240,13 @@ def probe_any(url: str, cookies_browser: str = "None", auth: "Auth | None" = Non
 
 
 def _adopt(info: "VideoInfo", page_url: str, page_title: str, target_url: str,
-           alternatives: list | None = None, headers: dict | None = None, cookiefile: str | None = None) -> "VideoInfo":
-    """Present a video found inside a page as that page's video."""
+           alternatives: list | None = None, headers: dict | None = None, cookiefile: str | None = None,
+           raw_stream: bool = False) -> "VideoInfo":
+    """Present a video found inside a page as that page's video. raw_stream: target_url is the video
+    stream itself (an .m3u8/.mpd/.mp4 the page played), not a player page."""
     raw = dict(info.raw)
     raw["slice"] = {"target_url": target_url, "page_url": page_url, "headers": headers or {},
-                    "cookiefile": cookiefile or "", "alternatives": alternatives or []}
+                    "cookiefile": cookiefile or "", "alternatives": alternatives or [], "stream": raw_stream}
     if page_title and (not raw.get("title") or re.fullmatch(r"[\w\s.-]{0,40}", raw.get("title") or "")
                        and len(page_title) > 8):
         raw["title"] = page_title
@@ -2241,14 +2260,19 @@ def _adopt(info: "VideoInfo", page_url: str, page_title: str, target_url: str,
 
 def probe_stream(stream_url: str, page_url: str, page_title: str, headers: dict,
                  cookiefile: str | None = None, alternatives: list | None = None) -> "VideoInfo":
-    """Look up a raw stream caught by the page sniffer, sending the same headers/cookies the page used."""
-    extra = {"http_headers": headers}
+    """Look up a raw stream caught by the page sniffer, sending the same headers/cookies the page used.
+
+    Always read with yt-dlp's general-purpose handler: a stream file on a site's own address (Bloomberg's,
+    say) would otherwise be claimed by that site's plugin, which only understands its article pages and
+    fails ("Unable to extract id")."""
+    extra = {"http_headers": headers, "force_generic_extractor": True}
     if cookiefile:
         extra["cookiefile"] = cookiefile
 
     def run(opts):
         with yt_dlp.YoutubeDL(opts) as ydl:
-            return ydl.sanitize_info(ydl.extract_info(stream_url, download=False))
+            # (the option above covers downloads; a lookup needs it said directly)
+            return ydl.sanitize_info(ydl.extract_info(stream_url, download=False, force_generic_extractor=True))
     raw = _with_cookie_fallback(run, "None", None, extra=extra)
     if raw.get("_type") == "playlist":
         raw = next((e for e in raw.get("entries") or [] if e), raw)
@@ -2261,7 +2285,7 @@ def probe_stream(stream_url: str, page_url: str, page_title: str, headers: dict,
     info = _video_info_from_raw(raw, page_url)
     info.preview_headers = headers
     return _adopt(info, page_url, page_title, target_url=stream_url, alternatives=alternatives,
-                  headers=headers, cookiefile=cookiefile)
+                  headers=headers, cookiefile=cookiefile, raw_stream=True)
 
 
 def slice_extras(info_raw: dict | None) -> dict:
@@ -2272,4 +2296,6 @@ def slice_extras(info_raw: dict | None) -> dict:
         extra["http_headers"] = dict(sl["headers"])
     if sl.get("cookiefile") and Path(sl["cookiefile"]).exists():
         extra["cookiefile"] = sl["cookiefile"]
+    if sl.get("stream") or (info_raw or {}).get("_hunter_direct"):
+        extra["force_generic_extractor"] = True       # a stream file: never a site plugin (see probe_stream)
     return extra
