@@ -752,7 +752,7 @@ class MainWindow(QMainWindow):
         # GO bar ------------------------------------------------------------
         dl = QHBoxLayout()
         dl.setContentsMargins(0, 8, 0, 4)
-        self.dl_btn = QPushButton("Go for the Kill!", objectName="primary")
+        self.dl_btn = QPushButton("Go for the Kill", objectName="primary")
         self.dl_btn.setMinimumHeight(44)
         self.dl_btn.setToolTip("Start downloading. You can start more while others run.")
         self.dl_btn.clicked.connect(self.download)
