@@ -36,7 +36,7 @@ Restart Premiere once after setup so it loads the bridge.
 
 Click **[+] [02] CUT** to open the player.
 
-- **Play / scrub**: click or drag on the strip under the video. Space plays and pauses; ←/→ step a frame, Shift+←/→ a second.
+- **Play / scrub**: click or drag the thin **scrub bar** along the top of the timeline to move the playhead without ever touching your selection (like Premiere's time ruler); clicking the filmstrip itself moves it too. Space plays and pauses; ←/→ step a frame, Shift+←/→ a second. **|< IN** and **OUT >|** (Shift+I / Shift+O) jump to the start and end of the selected section.
 - **Set the section**: drag the handles (the video shows the frame as you drag), press **I** / **O** at the playhead, or type times like `1:23.5`.
 - **Several parts**: tick **MULTIPLE SECTIONS**, move the playhead and press **+ SECTION HERE**. Each part becomes its own clip.
 - Close the CUT panel to go back to downloading the whole video.
@@ -152,7 +152,7 @@ Copying anything else (Ctrl+C / ⌘C) makes Hunter forget its clip, so your norm
 
 ## Keyboard shortcuts
 
-**APPEARANCE → [+] KEYBOARD SHORTCUTS** lists every shortcut: COPY CLIP (Ctrl+C / ⌘C), GO TO LINK BOX (Ctrl+L / ⌘L) and the CUT player's keys (Space, I, O, ←/→ for a frame, Shift+←/→ for a second). Click a box and press the new keys; **NONE** turns a shortcut off and **DEFAULT** puts it back. Hunter won't let two actions share the same keys and says which one already has them. **RESET SHORTCUTS** restores them all.
+**APPEARANCE → [+] KEYBOARD SHORTCUTS** lists every shortcut: COPY CLIP (Ctrl+C / ⌘C), GO TO LINK BOX (Ctrl+L / ⌘L) and the CUT player's keys (Space, I, O, Shift+I / Shift+O to jump to the start / end, ←/→ for a frame, Shift+←/→ for a second). Click a box and press the new keys; **NONE** turns a shortcut off and **DEFAULT** puts it back. Hunter won't let two actions share the same keys and says which one already has them. **RESET SHORTCUTS** restores them all.
 
 Error messages can be selected and copied, and the error box has a **COPY** button that copies the whole message.
 

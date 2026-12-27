@@ -18,7 +18,8 @@ INK = QColor("#000000")
 class RangeTimeline(QWidget):
     """A filmstrip with draggable in/out handles.
 
-    Click or drag anywhere on the strip to move the playhead (the player follows).
+    Click or drag the scrub bar along the top to move the playhead without touching the selection
+    (like Premiere's time ruler). Click or drag elsewhere on the strip to move the playhead too.
     Drag a handle to trim (the player shows that frame); drag inside a section to slide it.
     Multi mode: several non-overlapping sections; right-click (or Delete) removes one.
     """
@@ -38,11 +39,12 @@ class RangeTimeline(QWidget):
         self.thumb_count = 12
         self._drag = None              # (kind, index, extra)
         self._hover_x: float | None = None
+        self._hover_y: float | None = None
         self.playhead: float | None = None
         self._press_x = 0.0
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumHeight(118)
+        self.setMinimumHeight(130)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setEnabled(False)
 
@@ -137,8 +139,16 @@ class RangeTimeline(QWidget):
         self.update()
 
     # -------------------------------------------------------------- geometry
+    SCRUB_H = 16                       # the scrub bar along the top: moves the playhead only
+
+    def _scrub(self) -> QRectF:
+        return QRectF(14, 2, self.width() - 28, self.SCRUB_H)
+
     def _track(self) -> QRectF:
-        return QRectF(14, 16, self.width() - 28, 58)
+        return QRectF(14, 2 + self.SCRUB_H + 10, self.width() - 28, 58)
+
+    def _in_scrub(self, y: float) -> bool:
+        return y <= self._scrub().bottom() + 2
 
     def _x(self, t: float) -> float:
         r = self._track()
@@ -193,6 +203,11 @@ class RangeTimeline(QWidget):
             return
         x = ev.position().x()
         self._press_x = x
+        if ev.button() == Qt.LeftButton and self._in_scrub(ev.position().y()):
+            self._drag = ("seek", None, None)          # the scrub bar never touches the selection
+            self.seekRequested.emit(self._t(x))
+            self.update()
+            return
         kind, idx = self._hit(x)
         if ev.button() == Qt.RightButton:
             if idx is not None and self.multi and len(self.ranges) > 1:
@@ -218,8 +233,9 @@ class RangeTimeline(QWidget):
     def mouseMoveEvent(self, ev):
         x = ev.position().x()
         self._hover_x = x
+        self._hover_y = ev.position().y()
         if not self._drag:
-            kind, _ = self._hit(x)
+            kind, _ = (None, None) if self._in_scrub(ev.position().y()) else self._hit(x)
             self.setCursor(Qt.SizeHorCursor if kind in ("in", "out")
                            else Qt.OpenHandCursor if kind == "body" else Qt.PointingHandCursor)
             self.update()
@@ -347,6 +363,21 @@ class RangeTimeline(QWidget):
                 p.setPen(INK)
                 p.drawText(badge, Qt.AlignCenter, str(sorted(self.ranges).index([s, e]) + 1))
 
+        # Scrub bar (top): a thin dark strip with minor ticks; dragging here only moves the playhead
+        sb = self._scrub()
+        p.setPen(QPen(QColor(theme.FG_FAINT), 1))
+        p.setBrush(QColor(12, 12, 12))
+        p.drawRect(sb)
+        if self.duration:
+            p.setPen(QPen(QColor(theme.FG_FAINT), 1))
+            n = max(1, int(sb.width() // 12))
+            for k in range(n + 1):
+                x = sb.left() + k * sb.width() / n
+                h = 6 if k % 5 == 0 else 3
+                p.drawLine(QPointF(x, sb.bottom() - h), QPointF(x, sb.bottom()))
+        if self._hover_x is not None and self._hover_y is not None and self._in_scrub(self._hover_y):
+            p.fillRect(sb.adjusted(1, 1, -1, -1), QColor(255, 255, 255, 14))   # it's live: you're over it
+
         # Ruler
         text_col = QColor(theme.FG_DIM)
         tick_col = QColor(theme.FG_DIM)
@@ -365,24 +396,32 @@ class RangeTimeline(QWidget):
                 p.drawText(QRectF(x - 40, y + 6, 80, 16), Qt.AlignHCenter, fmt_time(t, ms=False))
                 t += step
 
-        # Playhead
+        # Playhead: its marker sits in the scrub bar (grab it there), its line runs down through the strip
         if self.playhead is not None and self.duration:
             x = self._x(self.playhead)
             p.setPen(QPen(QColor("#ffffff"), 2))
-            p.drawLine(QPointF(x, r.top() - 4), QPointF(x, r.bottom() + 4))
+            p.drawLine(QPointF(x, sb.bottom()), QPointF(x, r.bottom() + 4))
             p.setPen(Qt.NoPen)
             p.setBrush(QColor("#ffffff"))
-            p.drawRect(QRectF(x - 4, r.top() - 10, 8, 6))
+            head = QPainterPath()
+            head.moveTo(x - 6, sb.top() + 1)
+            head.lineTo(x + 6, sb.top() + 1)
+            head.lineTo(x + 6, sb.bottom() - 5)
+            head.lineTo(x, sb.bottom())
+            head.lineTo(x - 6, sb.bottom() - 5)
+            head.closeSubpath()
+            p.drawPath(head)
 
         # Hover cursor
         if self._hover_x is not None and self.duration and r.left() <= self._hover_x <= r.right():
             x = self._hover_x
             p.setPen(QPen(QColor(theme.FG), 1, Qt.DotLine))
-            p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+            p.drawLine(QPointF(x, self._scrub().bottom()), QPointF(x, r.bottom()))
             label = fmt_time(self._t(x))
             fm = p.fontMetrics()
             w = fm.horizontalAdvance(label) + 10
-            box = QRectF(min(max(r.left(), x - w / 2), r.right() - w), 0, w, 14)
+            sbx = self._scrub()
+            box = QRectF(min(max(r.left(), x - w / 2), r.right() - w), sbx.top(), w, sbx.height())
             p.setPen(QColor(theme.FG))
             p.setBrush(INK)
             p.drawRect(box)

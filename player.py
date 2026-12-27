@@ -25,7 +25,9 @@ class PlayerPanel(QWidget):
     setIn = Signal(float)
     setOut = Signal(float)
     addSection = Signal(float)
-    stalled = Signal(float)              # PLAY was pressed but the picture hasn't moved for a while
+    stalled = Signal(float)
+    goIn = Signal()                      # jump to the selected section's start / end (the app knows where)
+    goOut = Signal()              # PLAY was pressed but the picture hasn't moved for a while
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,6 +90,12 @@ class PlayerPanel(QWidget):
         fwd = QPushButton(">>")
         fwd.setToolTip("Forward 1 s  [Shift+Right]   (Right = one frame)")
         fwd.clicked.connect(lambda: self.nudge(1.0))
+        to_in = QPushButton("|< IN")
+        to_in.setToolTip("Jump to the start of the selected section  [Shift+I]")
+        to_in.clicked.connect(self.goIn.emit)
+        to_out = QPushButton("OUT >|")
+        to_out.setToolTip("Jump to the end of the selected section  [Shift+O]")
+        to_out.clicked.connect(self.goOut.emit)
         self.time_lbl = QLabel("0:00.000 / 0:00")
         self.time_lbl.setStyleSheet(f"font-family:'{theme.HEAD_FONT}'; font-size:{theme.fpx('head', 22)}px;")
         self.in_btn = QPushButton("SET IN  [I]")
@@ -99,9 +107,10 @@ class PlayerPanel(QWidget):
         self.mute_btn = QPushButton("SND ON")
         self.mute_btn.setCheckable(True)
         self.mute_btn.toggled.connect(self._mute)
+        self._key_btns = {"back": back, "fwd": fwd, "go_in": to_in, "go_out": to_out}
         row = QHBoxLayout()
         row.setSpacing(6)
-        for w in (self.play_btn, back, fwd):
+        for w in (self.play_btn, to_in, back, fwd, to_out):
             row.addWidget(w)
         row.addSpacing(8)
         row.addWidget(self.time_lbl)
@@ -161,6 +170,21 @@ class PlayerPanel(QWidget):
         self._pending_seek = t
         if not self.seek_timer.isActive():
             self.seek_timer.start()
+
+    def show_keys(self, keys: dict):
+        """Label the buttons with the current shortcuts (from PREFERENCES → KEYBOARD SHORTCUTS).
+        keys: action -> how to show its keys ("" = no shortcut)."""
+        def tag(action):
+            k = keys.get(action, "")
+            return f"  [{k}]" if k else ""
+        self.play_btn.setToolTip("Play / pause" + tag("play"))
+        self.in_btn.setText("SET IN" + tag("set_in").upper())
+        self.out_btn.setText("SET OUT" + tag("set_out").upper())
+        b = self._key_btns
+        b["back"].setToolTip("Back 1 s" + tag("sec_back") + ("   (one frame:" + tag("frame_back") + ")" if keys.get("frame_back") else ""))
+        b["fwd"].setToolTip("Forward 1 s" + tag("sec_fwd") + ("   (one frame:" + tag("frame_fwd") + ")" if keys.get("frame_fwd") else ""))
+        b["go_in"].setToolTip("Jump to the start of the selected section" + tag("go_in"))
+        b["go_out"].setToolTip("Jump to the end of the selected section" + tag("go_out"))
 
     def nudge(self, secs: float):
         self.seek(self._pos + secs)

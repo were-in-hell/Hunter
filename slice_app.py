@@ -520,6 +520,8 @@ class MainWindow(QMainWindow):
         self.timeline.activeChanged.connect(lambda _: self._ranges_changed())
         self.timeline.scrubbed.connect(lambda t, _k: self.player.seek(t))
         self.timeline.seekRequested.connect(self.player.seek)
+        self.player.goIn.connect(lambda: self._go_bound("in"))
+        self.player.goOut.connect(lambda: self._go_bound("out"))
         tl.addWidget(self.timeline)
 
         ctl = QHBoxLayout()
@@ -773,7 +775,7 @@ class MainWindow(QMainWindow):
         self.jobs.customContextMenuRequested.connect(self._job_menu)
         rlay.addWidget(self.jobs)
         rb = QHBoxLayout()
-        self.copy_btn = QPushButton("COPY  [CTRL+SHIFT+C]")
+        self.copy_btn = QPushButton("COPY")                 # (its shortcut is added by apply_keys)
         self.copy_btn.clicked.connect(self.copy_selected)
         reveal_btn = QPushButton("SHOW IN FOLDER")
         reveal_btn.clicked.connect(lambda: self._reveal(self.jobs.jobs(selected_only=True)))
@@ -822,6 +824,8 @@ class MainWindow(QMainWindow):
             "play": cut(self.player.toggle),
             "set_in": cut(lambda: self._set_bound("in", self.player.position())),
             "set_out": cut(lambda: self._set_bound("out", self.player.position())),
+            "go_in": cut(lambda: self._go_bound("in")),
+            "go_out": cut(lambda: self._go_bound("out")),
             "frame_back": cut(lambda: self.player.nudge(-1 / 30)),
             "frame_fwd": cut(lambda: self.player.nudge(1 / 30)),
             "sec_back": cut(lambda: self.player.nudge(-1)),
@@ -1762,6 +1766,17 @@ class MainWindow(QMainWindow):
             self.sel_lbl.setText(f"[ {n} section{'s' if n > 1 else ''} :: {core.fmt_time(total, ms=False)} ]"
                                  + ("  = separate clips" if n > 1 else ""))
 
+    def _go_bound(self, which):
+        """Move the playhead to the selected section's start or end (the whole video's, if nothing's cut)."""
+        tl = self.timeline
+        if not tl.duration:
+            return
+        if tl.ranges and 0 <= tl.active < len(tl.ranges):
+            s, e = tl.ranges[tl.active]
+        else:
+            s, e = 0.0, tl.duration
+        self.player.seek(s if which == "in" else e)
+
     def _set_bound(self, which, t):
         if not self.timeline.ranges:
             return
@@ -2131,6 +2146,13 @@ class MainWindow(QMainWindow):
         import keybinds
         for action, sc in self._shortcuts.items():
             sc.setKey(QKeySequence(keybinds.key_for(self.settings, action)))
+        # Show the current keys on the buttons, so they never mention a shortcut you've changed.
+        shown = {a: (keybinds.pretty(keybinds.key_for(self.settings, a))
+                     if keybinds.key_for(self.settings, a) else "") for a, _l, _d in keybinds.ACTIONS}
+        self.copy_btn.setText("COPY" + (f"  [{shown['copy_clip'].upper()}]" if shown["copy_clip"] else ""))
+        self.copy_btn.setToolTip("Copy the selected download, then paste it into Premiere or Resolve"
+                                 + (f"  [{shown['copy_clip']}]" if shown["copy_clip"] else ""))
+        self.player.show_keys(shown)
 
     def _copy_key(self):
         """The COPY CLIP key (Ctrl+C / ⌘C by default). If text is selected anywhere, that text is copied as

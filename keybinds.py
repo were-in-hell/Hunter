@@ -14,6 +14,8 @@ ACTIONS = (
     ("play", "PLAY / PAUSE (CUT)", "Space"),
     ("set_in", "SET START (CUT)", "I"),
     ("set_out", "SET END (CUT)", "O"),
+    ("go_in", "GO TO START (CUT)", "Shift+I"),
+    ("go_out", "GO TO END (CUT)", "Shift+O"),
     ("frame_back", "BACK ONE FRAME (CUT)", "Left"),
     ("frame_fwd", "FORWARD ONE FRAME (CUT)", "Right"),
     ("sec_back", "BACK ONE SECOND (CUT)", "Shift+Left"),
